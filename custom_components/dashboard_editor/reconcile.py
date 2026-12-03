@@ -1,11 +1,12 @@
 """Write an edited dashboard back into the YAML files it was assembled from.
 
 The edited configuration comes from Home Assistant's storage copy as plain JSON.
-The original is the round-trip tree with `!include` tags still in place. The
+The original is the round-trip tree with the include tags still in place. The
 reconciler walks both together and mutates the round-trip tree in the file that
 owns each node, so a change inside a shared fragment lands in the fragment file
 and a change beside the include lands in the parent. The matching rules for
-lists, the null rule, and the anchor refusal are explained in docs/design.md.
+lists, the directory include rules, the null rule, and the anchor refusal are
+explained in docs/design.md.
 """
 
 from __future__ import annotations
@@ -16,7 +17,14 @@ from typing import Any
 
 from ruamel.yaml.comments import CommentedMap, CommentedSeq, TaggedScalar
 
-from .yaml_files import DashboardFiles, IncludeTag, is_anchored, plain_scalar, yaml_string
+from .yaml_files import (
+    DashboardFiles,
+    IncludeDirTag,
+    IncludeTag,
+    is_anchored,
+    plain_scalar,
+    yaml_string,
+)
 
 
 @dataclass
@@ -121,6 +129,8 @@ class Reconciler:
         """Reconcile one node; returns (replace_in_parent, value)."""
         if isinstance(node, IncludeTag):
             return self._include(node, new, file, path)
+        if isinstance(node, IncludeDirTag):
+            return self._include_dir(node, new, file, path)
         if isinstance(node, TaggedScalar):
             if self._resolved(node, file) != new:
                 self._blocked(file, path, "tagged value changed; edit the file directly")
@@ -159,6 +169,117 @@ class Reconciler:
         self._record(file, path, "include_dropped", tag.path)
         return True, self._fresh(new)
 
+    def _include_dir(
+        self, tag: IncludeDirTag, new: Any, file: Path, path: str
+    ) -> tuple[bool, Any]:
+        if self._resolved(tag, file) == new:
+            return False, tag
+        docs = [(target, self.files.load(target)) for target in self.files.include_dir_files(tag, file)]
+        if tag.named and isinstance(new, dict):
+            if tag.merge:
+                self._dir_merge_named(docs, new, file, path)
+            else:
+                self._dir_named(docs, new, file, path)
+            return False, tag
+        if not tag.named and isinstance(new, list):
+            if tag.merge:
+                self._dir_merge_list(docs, new, file, path)
+            else:
+                self._dir_list(docs, new, file, path)
+            return False, tag
+        self.plan.warnings.append(
+            f"{self._rel(file)} {path}: the {tag.yaml_tag} of {tag.path} was replaced by an inline value"
+        )
+        self._record(file, path, "include_dropped", tag.path)
+        return True, self._fresh(new)
+
+    def _file_root(self, doc: Any, new: Any, target: Path) -> None:
+        """Reconcile the top-level value of one file of a directory include."""
+        if isinstance(doc, CommentedMap) and isinstance(new, dict):
+            self._map(doc, new, target, "")
+        elif isinstance(doc, CommentedSeq) and isinstance(new, list):
+            self._list(doc, new, target, "")
+        elif self._resolved(doc, target) != new:
+            self._blocked(target, "", "the top-level value changed kind; edit the file directly")
+
+    def _dir_merge_list(
+        self, docs: list[tuple[Path, Any]], new: list[Any], file: Path, path: str
+    ) -> None:
+        lists = [(target, doc) for target, doc in docs if isinstance(doc, CommentedSeq)]
+        if not lists:
+            self._blocked(file, path, "the directory has no list file to hold the items; add one")
+            return
+        originals: list[Any] = []
+        owners: list[int] = []
+        for index, (target, doc) in enumerate(lists):
+            for item in doc:
+                originals.append(self._resolved(item, target))
+                owners.append(index)
+        pairing = _pair(originals, new)
+        assigned = _monotonic_owners([None if match is None else owners[match] for match in pairing])
+        for index, (target, doc) in enumerate(lists):
+            segment = [value for value, owner in zip(new, assigned, strict=True) if owner == index]
+            self._list(doc, segment, target, "")
+
+    def _dir_list(
+        self, docs: list[tuple[Path, Any]], new: list[Any], file: Path, path: str
+    ) -> None:
+        entries = [(target, doc) for target, doc in docs if doc is not None]
+        originals = [self._resolved(doc, target) for target, doc in entries]
+        if len(entries) != len(new) or _pair(originals, new) != list(range(len(new))):
+            self._blocked(file, path, "each item is a file; add, remove, or rename the file directly")
+            return
+        for (target, doc), value in zip(entries, new, strict=True):
+            self._file_root(doc, value, target)
+
+    def _dir_named(
+        self, docs: list[tuple[Path, Any]], new: dict[str, Any], file: Path, path: str
+    ) -> None:
+        entries = {target.stem: (target, doc) for target, doc in docs}
+        if set(entries) != set(new):
+            self._blocked(file, path, "each key is a file; add, remove, or rename the file directly")
+        for key, (target, doc) in entries.items():
+            if key not in new:
+                continue
+            if doc is None:
+                if new[key]:
+                    self._blocked(target, "", "the file is empty; add the content directly")
+                continue
+            self._file_root(doc, new[key], target)
+
+    def _dir_merge_named(
+        self, docs: list[tuple[Path, Any]], new: dict[str, Any], file: Path, path: str
+    ) -> None:
+        maps = [(target, doc) for target, doc in docs if isinstance(doc, CommentedMap)]
+        owner: dict[Any, tuple[Path, CommentedMap]] = {}
+        for target, doc in maps:
+            for key in doc:
+                owner[key] = (target, doc)
+        for key, (_target, doc) in owner.items():
+            if key in new or doc[key] is None:
+                continue
+            # An earlier file's value for the same key would otherwise take over.
+            for other_target, other in maps:
+                if key not in other:
+                    continue
+                if is_anchored(other[key]):
+                    self._blocked(other_target, str(key), "anchored node removed; edit the file directly")
+                    continue
+                del other[key]
+                self._record(other_target, str(key), "delete")
+        for key, value in new.items():
+            if key in owner:
+                target, doc = owner[key]
+                replace, replacement = self._node(doc[key], value, target, str(key))
+                if replace:
+                    doc[key] = replacement
+            elif maps:
+                target, doc = maps[-1]
+                doc[key] = self._fresh(value)
+                self._record(target, str(key), "add", _preview(value))
+            else:
+                self._blocked(file, _join(path, key), "the directory has no mapping file to hold the key; add one")
+
     def _map(self, node: CommentedMap, new: dict[str, Any], file: Path, path: str) -> None:
         for key in list(node.keys()):
             if key in new:
@@ -195,29 +316,8 @@ class Reconciler:
                     node[index] = replacement
             return
 
-        used = [False] * len(node)
-        pairing: list[int | None] = [None] * len(new)
-        for j, value in enumerate(new):
-            for i, original in enumerate(resolved):
-                if not used[i] and original == value:
-                    used[i] = True
-                    pairing[j] = i
-                    break
-        for j, value in enumerate(new):
-            if pairing[j] is not None:
-                continue
-            identity = _card_identity(value)
-            best: int | None = None
-            for i, original in enumerate(resolved):
-                if used[i] or not _compatible(original, value):
-                    continue
-                if identity is not None and _card_identity(original) != identity:
-                    continue
-                if best is None or abs(i - j) < abs(best - j):
-                    best = i
-            if best is not None:
-                used[best] = True
-                pairing[j] = best
+        pairing = _pair(resolved, new)
+        used = [i in pairing for i in range(len(node))]
 
         for i, item in enumerate(node):
             if not used[i]:
@@ -244,6 +344,65 @@ class Reconciler:
                 self._record(file, path, "reorder" if len(new) == len(node) else "resize")
             del node[:]
             node.extend(rebuilt)
+
+
+def _pair(resolved: list[Any], new: list[Any]) -> list[int | None]:
+    """For each edited item, the index of the original it continues, or None for a new item."""
+    used = [False] * len(resolved)
+    pairing: list[int | None] = [None] * len(new)
+    for j, value in enumerate(new):
+        for i, original in enumerate(resolved):
+            if not used[i] and original == value:
+                used[i] = True
+                pairing[j] = i
+                break
+    for j, value in enumerate(new):
+        if pairing[j] is not None:
+            continue
+        identity = _card_identity(value)
+        best: int | None = None
+        for i, original in enumerate(resolved):
+            if used[i] or not _compatible(original, value):
+                continue
+            if identity is not None and _card_identity(original) != identity:
+                continue
+            if best is None or abs(i - j) < abs(best - j):
+                best = i
+        if best is not None:
+            used[best] = True
+            pairing[j] = best
+    return pairing
+
+
+def _monotonic_owners(owners: list[int | None]) -> list[int]:
+    """Assign every edited item of a merged list to a file so the files stay in order.
+
+    `owners` holds the file each item came from, None for a new item. The longest
+    run of items whose files are still in order keeps its files; every other item
+    joins the file of the kept item before it, or of the first kept item.
+    """
+    known = [j for j, owner in enumerate(owners) if owner is not None]
+    length: dict[int, int] = {}
+    previous: dict[int, int | None] = {}
+    for a in known:
+        length[a], previous[a] = 1, None
+        for b in known:
+            if b >= a:
+                break
+            if (owners[b] or 0) <= (owners[a] or 0) and length[b] + 1 > length[a]:
+                length[a], previous[a] = length[b] + 1, b
+    kept: set[int] = set()
+    cursor = max(known, key=lambda j: length[j]) if known else None
+    while cursor is not None:
+        kept.add(cursor)
+        cursor = previous[cursor]
+    current = (owners[min(kept)] or 0) if kept else 0
+    assigned: list[int] = []
+    for j, owner in enumerate(owners):
+        if j in kept and owner is not None:
+            current = owner
+        assigned.append(current)
+    return assigned
 
 
 def _compatible(original: Any, new: Any) -> bool:
