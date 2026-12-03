@@ -42,3 +42,29 @@ be added and removed from the UI, and the websocket commands must answer whether
 not that entry is loaded. `hass.data[DOMAIN]` holds the one stateless service for the
 whole Home Assistant run, which is the cross-entry singleton case the runtime-data
 rule allows; the scanner's three `hass-data-domain` findings are that choice.
+
+## 2026-12-03, the Installation steps are hidden from the Marketplace page
+
+From Home Assistant 2026.12 the built-in Marketplace shows the README below its own
+install button and leaves out anything between the `ha-marketplace:exclude-start`
+and `ha-marketplace:exclude-end` comments. The HACS steps are wrapped in them so
+that page does not tell the reader to add a custom repository; the Requirements
+line stays visible. Older versions show the whole README.
+
+## 2026-12-03, directory includes are resolved and written back per file
+
+Until this date every `!include_dir_*` tag made a dashboard unsupported. The live
+Overview dashboard started using `!include_dir_merge_list`, and the editor refused
+to open it. Alternatives: keep refusing
+(rejected; the tag is the documented way to split a long list of views or cards,
+and refusing it pushes the user back to one large file), or resolve the tag for
+editing but report every change under it as blocked (rejected; the dashboard would
+open and then refuse most edits). The four tags are instead registered as classes,
+like `!include`, resolved with the rules of annotatedyaml 1.0.2, and written back
+into the existing files. The editor never creates, deletes, or renames a file for a
+directory include: file names decide the order and the keys, and choosing them is
+the user's call. That is why additions and removals under `!include_dir_list` and
+`!include_dir_named` are blocked and not guessed. The walk order was copied from the
+loader and not improved: subfolders are visited in the order the operating system
+lists them, so two subfolders at the same level have no guaranteed relative order in
+Home Assistant either.

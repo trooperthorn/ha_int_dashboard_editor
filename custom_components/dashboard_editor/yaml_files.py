@@ -1,13 +1,15 @@
-"""Round-trip access to dashboard YAML files with `!include` kept as a tag.
+"""Round-trip access to dashboard YAML files with include tags kept as tags.
 
 Every file is loaded once per session with ruamel.yaml in round-trip mode, so
 comments, key order, quoting, and anchors survive a write. `!include` nodes stay
-IncludeTag objects in the tree and are followed only when a resolved copy is
-requested. Path rules and the refusal list are in docs/design.md.
+IncludeTag objects and `!include_dir_*` nodes stay IncludeDirTag objects in the
+tree; they are followed only when a resolved copy is requested. Path rules, the
+directory rules, and the refusal list are in docs/design.md.
 """
 
 from __future__ import annotations
 
+import fnmatch
 import os
 from pathlib import Path
 from typing import Any
@@ -42,6 +44,62 @@ class IncludeTag:
         return representer.represent_scalar(cls.yaml_tag, data.path)
 
 
+class IncludeDirTag:
+    """A `!include_dir_* <relative directory>` scalar kept verbatim in the tree."""
+
+    yaml_tag: str
+    named: bool
+    merge: bool
+
+    def __init__(self, path: str) -> None:
+        self.path = path
+
+    def __repr__(self) -> str:
+        return f"{type(self).__name__}({self.path!r})"
+
+    @classmethod
+    def from_yaml(cls, constructor: Any, node: Any) -> IncludeDirTag:
+        return cls(str(constructor.construct_scalar(node)).strip())
+
+    @classmethod
+    def to_yaml(cls, representer: Any, data: IncludeDirTag) -> Any:
+        return representer.represent_scalar(cls.yaml_tag, data.path)
+
+
+class IncludeDirList(IncludeDirTag):
+    yaml_tag = "!include_dir_list"
+    named = False
+    merge = False
+
+
+class IncludeDirMergeList(IncludeDirTag):
+    yaml_tag = "!include_dir_merge_list"
+    named = False
+    merge = True
+
+
+class IncludeDirNamed(IncludeDirTag):
+    yaml_tag = "!include_dir_named"
+    named = True
+    merge = False
+
+
+class IncludeDirMergeNamed(IncludeDirTag):
+    yaml_tag = "!include_dir_merge_named"
+    named = True
+    merge = True
+
+
+INCLUDE_DIR_TAGS: tuple[type[IncludeDirTag], ...] = (
+    IncludeDirList,
+    IncludeDirMergeList,
+    IncludeDirNamed,
+    IncludeDirMergeNamed,
+)
+
+SECRETS_FILE = "secrets.yaml"
+
+
 def make_yaml() -> YAML:
     """A round-trip loader and dumper in the style Home Assistant files use."""
     yaml = YAML()
@@ -49,6 +107,8 @@ def make_yaml() -> YAML:
     yaml.width = 4096
     yaml.indent(mapping=2, sequence=4, offset=2)
     yaml.register_class(IncludeTag)
+    for tag in INCLUDE_DIR_TAGS:
+        yaml.register_class(tag)
     yaml.representer.add_representer(type(None), _represent_null)
     return yaml
 
@@ -126,8 +186,51 @@ class DashboardFiles:
     def include_target(self, tag: IncludeTag, base: Path) -> Path:
         return self.path_for(tag.path, base)
 
+    def include_dir_files(self, tag: IncludeDirTag, base: Path) -> list[Path]:
+        """The files a directory include reads, in the order Home Assistant reads them.
+
+        A missing directory yields no files, as it does in Home Assistant.
+        """
+        if not tag.path:
+            raise DashboardFileError(f"{self.relative(base)} uses {tag.yaml_tag} without a directory")
+        directory = self.path_for(tag.path, base)
+        found: list[Path] = []
+        for root, dirs, names in os.walk(directory, topdown=True):
+            dirs[:] = [d for d in dirs if not d.startswith(".")]
+            for name in sorted(names):
+                if name.startswith(".") or name == SECRETS_FILE:
+                    continue
+                if fnmatch.fnmatch(name, "*.yaml"):
+                    found.append(self.path_for(os.path.join(root, name)))
+        return found
+
+    def _resolve_dir(self, tag: IncludeDirTag, base: Path, seen: tuple[Path, ...]) -> Any:
+        loaded: list[tuple[Path, Any]] = []
+        for target in self.include_dir_files(tag, base):
+            if target in seen:
+                raise DashboardFileError(f"{self.relative(target)} includes itself")
+            loaded.append((target, self.resolve(self.load(target), target, (*seen, target))))
+        if tag.named:
+            named: dict[str, Any] = {}
+            for target, value in loaded:
+                if not tag.merge:
+                    named[target.stem] = {} if value is None else value
+                elif isinstance(value, dict):
+                    named.update(value)
+            return named
+        items: list[Any] = []
+        for _target, value in loaded:
+            if not tag.merge:
+                if value is not None:
+                    items.append(value)
+            elif isinstance(value, list):
+                items.extend(value)
+        return items
+
     def resolve(self, node: Any, base: Path, seen: tuple[Path, ...] = ()) -> Any:
-        """Plain Python data with every `!include` expanded, as Home Assistant would load it."""
+        """Plain Python data with every include expanded, as Home Assistant would load it."""
+        if isinstance(node, IncludeDirTag):
+            return self._resolve_dir(node, base, seen)
         if isinstance(node, IncludeTag):
             target = self.include_target(node, base)
             if target in seen:
