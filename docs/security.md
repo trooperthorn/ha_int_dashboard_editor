@@ -12,15 +12,19 @@ capability, only a safer path to one.
 - Dashboard files that the registered YAML dashboards name, and the files they
   include. Included paths are resolved relative to the including file and refused
   when they resolve outside the configuration directory, including through `..`
-  and symlinks.
+  and symlinks. The same check applies to an `!include_dir_*` directory and to
+  every file found under it, so a symlink inside the directory that points outside
+  the configuration directory makes the dashboard unsupported. Existing files are
+  rewritten; none is created or deleted on behalf of a directory include.
 - The `lovelace: dashboards:` block in `configuration.yaml` or the file it includes,
   and a new dashboard file from a fixed template when asked. File names must be
   relative, end in `.yaml`, and stay inside the configuration directory.
 - Backups under `.storage/dashboard_editor/backups/<timestamp>/`, the last 20 sets.
 
 Writes are atomic replaces of whole files. No other file is read or written; in
-particular `secrets.yaml` is never opened, because `!secret` makes a dashboard
-unsupported instead of being resolved.
+particular `secrets.yaml` is never opened: `!secret` makes a dashboard unsupported
+instead of being resolved, and a file named `secrets.yaml` under an `!include_dir_*`
+directory is skipped, as Home Assistant's loader skips it.
 
 ## What the scratch copy exposes
 
