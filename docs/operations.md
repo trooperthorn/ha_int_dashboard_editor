@@ -10,12 +10,40 @@ wsl -e bash -lc 'cd /mnt/c/Users/<you>/repos/ha_int_dashboard_editor && ~/socven
 ```
 
 Venv: `python3.14 -m venv ~/socvenv && ~/socvenv/bin/pip install -r requirements_test.txt`.
-The harness pin 0.13.364 installs core 2026.9.1; CI asserts that version. The
-frontend package is pinned to the version core constrains because the panel tests
-set up the real `frontend` and `panel_custom` components. The full
+The harness pin 0.13.375 installs core 2026.10.4; CI asserts that version. That
+harness cannot be imported next to core 2026.12.0 (it imports
+`_clear_logger_overwrites` from the logger component, which 2026.12.0 no longer
+has), so until a newer harness is published only the tests that do not need the
+`hass` fixture can be run against 2026.12.0. The procedure is in "Checking against a
+core newer than the harness" below. The
+frontend package is pinned by hand because the panel tests set up the real
+`frontend` and `panel_custom` components and the harness does not install it. Move
+the pin together with the harness, to the `home-assistant-frontend` version in
+`homeassistant/package_constraints.txt` of the core release that harness installs
+(20261125.4 for core 2026.12.0). Dependabot is told to ignore the package so the pin
+does not drift ahead of the core under test. The full
 gate is `ruff check`, `mypy --python-version 3.14 custom_components/dashboard_editor/`,
 `pytest tests`, the frontend bundle drift check, and
 `python scripts/build_release_artifacts.py --validate-only`.
+
+## Checking against a core newer than the harness
+
+`test_yaml_files.py`, `test_reconcile.py`, `test_include_dir.py`, and
+`test_dashboards_config.py` use only the `config_dir` fixture. To run them against a
+core the harness does not support yet: make a separate venv, install
+`requirements_test.txt`, then install the newer `homeassistant` over it. Copy those
+four files to a scratch folder with a `conftest.py` that keeps only `FILES`,
+`write_tree`, and `config_dir`, link `custom_components` beside it, and start pytest
+with core imported first and the harness plugin off:
+
+```bash
+python -c "import homeassistant, sys, pytest; sys.exit(pytest.main(['tests', '-q', '-p', 'no:homeassistant']))"
+```
+
+Core 2026.12.0 must be imported before anything imports `httpx`, which is why
+pytest is started from Python. Verified on 2026-12-03 with core 2026.12.0: 41
+passed. `test_init.py` and `test_websocket.py` (9 tests) need the harness and were
+not run against 2026.12.0.
 
 ## Frontend
 
@@ -64,6 +92,14 @@ None. Backups keep the last 20 commit sets under
 
 - "is not a YAML dashboard": the id is not registered in `lovelace: dashboards:`
   with `mode: yaml`, or Home Assistant was not restarted after adding it.
+- "uses !include_dir_merge_list, which the editor does not resolve": the installed
+  version is older than the one that resolves directory includes; update the
+  integration.
+- "each item is a file" or "each key is a file": the edit added, removed, or
+  reordered items of an `!include_dir_list` or `!include_dir_named`. Add, remove, or
+  rename the file itself; edits inside existing items were still written.
+- "the directory has no list file to hold the items": an `!include_dir_merge_list`
+  directory is empty or missing. Create one `.yaml` file containing `[]` in it.
 - "uses !secret, which the editor does not resolve": the dashboard cannot be opened.
   Replace the secret with a literal in the dashboard, or leave that dashboard to the
   file editor.

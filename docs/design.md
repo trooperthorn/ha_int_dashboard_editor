@@ -14,9 +14,9 @@ every release.
 
 ## The round-trip
 
-1. Open. The panel asks the backend to resolve the dashboard: the root file and every
-   `!include` are loaded with ruamel.yaml in round-trip mode and flattened to plain
-   JSON. The panel then creates an ordinary storage dashboard `edit-<id>` (hidden from
+1. Open. The panel asks the backend to resolve the dashboard: the root file, every
+   `!include`, and every file under an `!include_dir_*` directory are loaded with
+   ruamel.yaml in round-trip mode and flattened to plain JSON. The panel then creates an ordinary storage dashboard `edit-<id>` (hidden from
    the sidebar, admin only) through Home Assistant's own `lovelace/dashboards/create`
    and `lovelace/config/save`, and navigates to it in edit mode. The editing experience
    is Home Assistant's, unchanged.
@@ -51,14 +51,55 @@ dashboards from `hass.data[LOVELACE_DATA]` (mode, file, title, icon).
 - An `!include` whose target kind matches the edited value recurses into the target
   file. When the kinds differ (a list fragment replaced by one card) the include is
   replaced by the inline value in the parent and the plan carries a warning.
-- Anchored or aliased nodes and tagged scalars other than `!include` are never
+- Anchored or aliased nodes and tagged scalars other than the include tags are never
   modified: a change to one is reported under "blocked" and the rest of the commit
-  proceeds. `!secret`, `!include_dir_*`, `!env_var`, `!input` and merge keys make a
-  dashboard unsupported for opening at all; the listing says why.
+  proceeds. `!secret`, `!env_var`, `!input` and merge keys make a dashboard
+  unsupported for opening at all; the listing says why.
 - Multi-line strings are written as literal blocks. Quotes and comments on untouched
   scalars survive because the round-trip objects are reused.
 - Every included path is resolved relative to the including file, as Home Assistant
   does, and must stay inside the configuration directory.
+
+## Directory includes
+
+The four `!include_dir_*` tags are resolved the way Home Assistant's loader
+(annotatedyaml 1.0.2, the version core 2026.12.0 constrains) resolves them, and the
+test suite compares the result with `homeassistant.util.yaml.load_yaml` on the same
+tree. The directory is walked recursively. Files are taken in name order within each
+folder, the folder's own files before its subfolders. Only `*.yaml` files count;
+files and folders whose name starts with a dot are skipped, and so is any file
+named `secrets.yaml`. A directory that does not exist yields an empty result. A tag
+with no directory is refused.
+
+| Tag | Resolved value | Files that do not fit |
+| --- | --- | --- |
+| `!include_dir_merge_list` | One list: the lists of all files, concatenated. | A file whose top level is not a list is ignored. |
+| `!include_dir_list` | One list with one item per file. | An empty file is left out. |
+| `!include_dir_merge_named` | One mapping: the mappings of all files merged, a later file winning on a repeated key. | A file whose top level is not a mapping is ignored. |
+| `!include_dir_named` | One mapping keyed by file name without the extension. | An empty file becomes an empty mapping. |
+
+Write-back never renames, creates, or deletes a file, and the tag itself stays
+verbatim in the parent.
+
+- `!include_dir_merge_list`: every edited item is assigned to one of the list files
+  and each file is then reconciled as an ordinary list. An unchanged or edited item
+  stays in the file it came from. A new item joins the file of the item before it,
+  or the first list file when it is first. Home Assistant concatenates the files in
+  a fixed order, so an item dragged across a file boundary cannot stay in its old
+  file: the longest run of items whose files are still in order keeps its files, and
+  each other item is removed from its old file and inserted, as plain YAML, in the
+  file of its new neighbour. A directory with no list file cannot take items; the
+  addition is reported under "blocked".
+- `!include_dir_merge_named`: a changed key is written in the last file that defines
+  it, the one whose value Home Assistant uses. A removed key is deleted from every
+  file that defines it, because an earlier file's value would otherwise take over. A
+  new key is added to the last mapping file.
+- `!include_dir_list` and `!include_dir_named`: each item or key is a file, so a
+  change inside one is written into that file. Adding, removing, or reordering items
+  would mean adding, removing, or renaming files and is reported under "blocked".
+- An edited value of the other kind (a list where the tag yields a mapping, or the
+  reverse) replaces the tag with the inline value in the parent, with a warning, as
+  for `!include`.
 
 ## Formatting
 

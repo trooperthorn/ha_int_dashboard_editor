@@ -27,6 +27,7 @@ touched; with `resource_mode: storage` they stay under Settings, Dashboards.
 
 Design, rules, security, and operations detail live in [docs/README.md](docs/README.md).
 
+<!-- ha-marketplace:exclude-start -->
 ## Installation
 
 1. Add `https://github.com/trooperthorn/ha_int_dashboard_editor` to HACS as a custom
@@ -35,6 +36,7 @@ Design, rules, security, and operations detail live in [docs/README.md](docs/REA
 3. Settings, Devices and services, Add integration, Dashboard Editor. There are no
    settings.
 4. The sidebar shows "Dashboard editor" for administrators.
+<!-- ha-marketplace:exclude-end -->
 
 Requirements: Home Assistant 2026.9.0 or later and at least one dashboard declared
 with `mode: yaml` under `lovelace: dashboards:`.
@@ -47,8 +49,12 @@ Dashboards. Backups under `.storage/dashboard_editor/backups` can be deleted.
 
 ## What it refuses
 
-- Dashboards that use `!secret`, `!include_dir_*`, `!env_var`, `!input`, or merge
-  keys (`<<`) cannot be opened; the listing says which tag.
+- Dashboards that use `!secret`, `!env_var`, `!input`, or merge keys (`<<`) cannot be
+  opened; the listing says which tag.
+- `!include_dir_list` and `!include_dir_named` map each item to a file, so adding,
+  removing, or reordering their items is reported and left to the file editor.
+  `!include_dir_merge_list` and `!include_dir_merge_named` are fully editable; the
+  rules are in `docs/design.md`.
 - A change to an anchored or aliased node (`&name`, `*name`) is reported and left to
   the file editor; the rest of the commit still lands.
 - Included paths must stay inside the configuration directory.
