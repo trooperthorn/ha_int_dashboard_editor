@@ -92,7 +92,9 @@ None. Backups keep the last 20 commit sets under
 - The live dashboard still shows the old version after a commit: choose Refresh from
   its three-dot menu. The file is re-read when its modification time moves; a
   network file system with coarse timestamps can lag.
-- A scratch dashboard `edit-<id>` remains after a browser crash: open the panel and
-  choose Discard, or Continue editing and then Commit.
+- A draft dashboard `edit-<id>` (for example "Draft of Overview") remains after
+  leaving the editor or a browser crash, and Repairs shows "Unfinished edit of the
+  Overview dashboard": open the panel and choose Discard, or Continue editing and
+  then Commit.
 - The panel does not appear in the sidebar: the bundle is missing (Marketplace
   download incomplete); the Core log says "Frontend bundle missing".

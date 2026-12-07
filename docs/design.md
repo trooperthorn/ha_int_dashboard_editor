@@ -19,7 +19,10 @@ every release.
    ruamel.yaml in round-trip mode and flattened to plain JSON. The panel then creates an ordinary storage dashboard `edit-<id>` (hidden from
    the sidebar, admin only) through Home Assistant's own `lovelace/dashboards/create`
    and `lovelace/config/save`, and navigates to it in edit mode. The editing experience
-   is Home Assistant's, unchanged.
+   is Home Assistant's, unchanged. The copy is titled `Draft of <title> (finish in
+   Dashboard editor)` with a fixed draft icon, never the source's, so it cannot pass
+   for the real dashboard. Open checks the live dashboard list first and never
+   overwrites a draft that already exists.
 2. Edit. Card picker, visual card editors, sections, drag and drop, view visibility.
 3. Preview and commit. The panel reads the scratch copy back with `lovelace/config`
    and sends it to the backend. The reconciler walks the edited JSON and the
@@ -31,7 +34,23 @@ every release.
    re-reads the file by modification time, and deletes the scratch copy.
 
 The backend never touches Lovelace internals beyond reading the registered YAML
-dashboards from `hass.data[LOVELACE_DATA]` (mode, file, title, icon).
+dashboards from `hass.data[LOVELACE_DATA]` (mode, file, title, icon). The default
+dashboard (`None`) and a dashboard registered at `lovelace` share the id `lovelace`;
+core serves `/lovelace` from the latter when it exists, so the editor skips the default
+in that case. Since core 2026.12 the default is always a storage dashboard, which the
+YAML-only filter skips anyway; the explicit rule keeps that from resting on dict order.
+
+## Drafts left open
+
+A draft is only deleted by Commit or Discard in the panel, so one left behind looks
+like a second copy of its dashboard. The backend raises a Repairs issue
+`draft_<id>` (warning, not fixable) for every YAML dashboard with a storage dashboard
+at its `edit-<id>` path. Issues are synced when the entry sets up (a draft left from
+before a restart) and on every `dashboard_editor/list`, which the panel calls after
+open, commit and discard; unloading the entry deletes them. A draft deleted under
+Settings, Dashboards clears its issue at the next panel load or restart. Deleting
+untouched drafts automatically was rejected: the backend would have to reach into
+the dashboards collection, which core does not expose.
 
 ## Reconcile rules
 

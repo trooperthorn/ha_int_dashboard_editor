@@ -31,7 +31,8 @@ directory is skipped, as Home Assistant's loader skips it.
 The scratch dashboard is a storage dashboard visible to administrators only
 (`require_admin: true`, hidden from the sidebar). It holds the resolved dashboard
 while editing and is deleted on commit or discard. A dashboard left open survives a
-restart as an ordinary hidden storage dashboard until it is committed or discarded.
+restart as an ordinary hidden storage dashboard until it is committed or discarded,
+and a Repairs issue names it for as long as it exists.
 
 ## Not defended against
 
