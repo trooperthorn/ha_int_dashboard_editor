@@ -96,12 +96,17 @@ export const removeDashboardsConfig = (hass: HomeAssistant, url_path: string) =>
 export const listStorageDashboards = (hass: HomeAssistant) =>
   hass.callWS<StorageDashboard[]>({ type: "lovelace/dashboards/list" });
 
-export const createStorageDashboard = (hass: HomeAssistant, url_path: string, title: string, icon: string | null) =>
+// The draft never borrows the source's icon, so it cannot pass for the real dashboard.
+export const DRAFT_ICON = "mdi:file-document-edit-outline";
+
+export const draftTitle = (title: string) => `Draft of ${title} (finish in Dashboard editor)`;
+
+export const createStorageDashboard = (hass: HomeAssistant, url_path: string, title: string) =>
   hass.callWS<StorageDashboard>({
     type: "lovelace/dashboards/create",
     url_path,
-    title,
-    icon: icon ?? "mdi:pencil-box-outline",
+    title: draftTitle(title),
+    icon: DRAFT_ICON,
     show_in_sidebar: false,
     require_admin: true,
   });

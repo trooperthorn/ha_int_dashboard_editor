@@ -115,7 +115,7 @@ rules:
     comment: Nothing to reconfigure.
   repair-issues:
     status: todo
-    comment: A repair for an unsupported dashboard file would be useful (docs/backlog.md).
+    comment: A draft left open raises a Repairs issue (docs/design.md). A repair for an unsupported dashboard file is still open (docs/backlog.md).
   stale-devices:
     status: exempt
     comment: No devices.

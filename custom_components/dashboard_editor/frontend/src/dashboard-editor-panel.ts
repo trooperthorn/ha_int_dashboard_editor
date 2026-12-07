@@ -249,12 +249,14 @@ export class DashboardEditorPanel extends LitElement {
 
   private _open(d: YamlDashboard) {
     return this._run(d.id, async () => {
-      const resolved = await resolveDashboard(this.hass, d.id);
-      let scratch = this._scratch.get(d.id);
-      if (!scratch) {
-        scratch = await createStorageDashboard(this.hass, d.scratch_url_path, `Editing ${d.title}`, d.icon);
+      // Check the live list, not the cached one: a draft opened in another tab must
+      // not be overwritten with the files.
+      const storage = await listStorageDashboards(this.hass);
+      if (!storage.some((s) => s.url_path === d.scratch_url_path)) {
+        const resolved = await resolveDashboard(this.hass, d.id);
+        await createStorageDashboard(this.hass, d.scratch_url_path, d.title);
+        await saveStorageConfig(this.hass, d.scratch_url_path, resolved.config);
       }
-      await saveStorageConfig(this.hass, d.scratch_url_path, resolved.config);
       await this._refresh();
       navigate(`/${d.scratch_url_path}/0?edit=1`);
     });

@@ -23,6 +23,11 @@ integration keeps the files and gives the editor back:
    each change into the file that owns it, backs the originals up, refreshes the live
    dashboard, and deletes the scratch copy.
 
+The scratch copy gets its own title and icon (for the Overview it is "Draft of Overview
+(finish in Dashboard editor)"), so it is not mistaken for the real dashboard under
+Settings, Dashboards. While a draft is open, a Repairs notice names it; the notice
+goes away on Commit or Discard.
+
 The panel also edits the `lovelace: dashboards:` block so a YAML dashboard can be
 added, renamed, or removed without opening `configuration.yaml`. Resources are not
 touched; with `resource_mode: storage` they stay under Settings, Dashboards.
