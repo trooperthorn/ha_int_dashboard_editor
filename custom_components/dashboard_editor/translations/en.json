@@ -9,5 +9,11 @@
     "abort": {
       "single_instance_allowed": "The Dashboard editor is already set up."
     }
+  },
+  "issues": {
+    "open_draft": {
+      "title": "Unfinished edit of the {title} dashboard",
+      "description": "The Dashboard editor holds a draft copy of {title} at {scratch_url_path}. Until it is finished it shows under Settings > Dashboards next to the real one. Open the Dashboard editor panel ({panel}) and choose Commit to write the draft back to the files, or Discard to delete it. This notice goes away once the draft is gone."
+    }
   }
 }

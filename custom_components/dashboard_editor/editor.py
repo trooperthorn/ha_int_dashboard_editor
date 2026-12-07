@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from homeassistant.components.lovelace.const import LOVELACE_DATA, MODE_YAML
+from homeassistant.components.lovelace.const import LOVELACE_DATA, MODE_STORAGE, MODE_YAML
 from homeassistant.core import HomeAssistant
 
 from .const import BACKUP_DIR, BACKUP_KEEP, DEFAULT_DASHBOARD_ID, DEFAULT_YAML_FILE, SCRATCH_PREFIX
@@ -34,7 +34,14 @@ class DashboardEditor:
         result: dict[str, dict[str, Any]] = {}
         if data is None:
             return result
+        # Core serves /lovelace from a dashboard registered at "lovelace" when there is
+        # one, and from the default (None) only otherwise. Both map to the same id here.
+        # Since 2026.12 the default is always a storage dashboard and is skipped below
+        # anyway; this keeps the rule explicit instead of resting on that and dict order.
+        shadowed = DEFAULT_DASHBOARD_ID in data.dashboards
         for url_path, config in data.dashboards.items():
+            if url_path is None and shadowed:
+                continue
             if config.mode != MODE_YAML:
                 continue
             dashboard_id = url_path or DEFAULT_DASHBOARD_ID
@@ -49,6 +56,18 @@ class DashboardEditor:
                 "scratch_url_path": f"{SCRATCH_PREFIX}{dashboard_id}",
             }
         return result
+
+    def drafts(self) -> dict[str, dict[str, Any]]:
+        """YAML dashboards that have a scratch copy registered, keyed by the editor's id."""
+        data = self.hass.data.get(LOVELACE_DATA)
+        if data is None:
+            return {}
+        return {
+            dashboard_id: item
+            for dashboard_id, item in self.yaml_dashboards().items()
+            if (scratch := data.dashboards.get(item["scratch_url_path"])) is not None
+            and scratch.mode == MODE_STORAGE
+        }
 
     def list_dashboards(self) -> dict[str, Any]:
         files = self._files()

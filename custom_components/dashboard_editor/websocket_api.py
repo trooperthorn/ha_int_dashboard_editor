@@ -9,6 +9,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 
 from .const import DOMAIN
+from .drafts import async_sync_draft_issues
 from .editor import DashboardEditor
 from .yaml_files import DashboardFileError
 
@@ -38,6 +39,8 @@ def async_register(hass: HomeAssistant) -> None:
 @websocket_api.async_response
 async def ws_list(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None:
     result = await hass.async_add_executor_job(_editor(hass).list_dashboards)
+    # The panel lists after every open, commit and discard, which keeps the issues current.
+    async_sync_draft_issues(hass, _editor(hass))
     connection.send_result(msg["id"], result)
 
 
