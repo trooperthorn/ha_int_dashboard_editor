@@ -2,7 +2,7 @@
 
 ![GitHub Release](https://img.shields.io/github/v/release/trooperthorn/ha_int_dashboard_editor?style=for-the-badge)
 ![HACS](https://img.shields.io/badge/HACS-Custom-orange.svg?style=for-the-badge)
-![Home Assistant](https://img.shields.io/badge/Home_Assistant-2026.9.0-blue.svg?style=for-the-badge)
+![Home Assistant](https://img.shields.io/badge/Home_Assistant-2026.12.0-blue.svg?style=for-the-badge)
 
 Home Assistant's own graphical editor for dashboards that live in YAML files, with
 the result written back into those files, `!include` fragments included.
@@ -38,7 +38,7 @@ Design, rules, security, and operations detail live in [docs/README.md](docs/REA
 4. The sidebar shows "Dashboard editor" for administrators.
 <!-- ha-marketplace:exclude-end -->
 
-Requirements: Home Assistant 2026.9.0 or later and at least one dashboard declared
+Requirements: Home Assistant 2026.12.0 or later and at least one dashboard declared
 with `mode: yaml` under `lovelace: dashboards:`.
 
 ## Removal

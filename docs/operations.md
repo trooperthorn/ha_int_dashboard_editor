@@ -3,47 +3,31 @@
 ## Test gate
 
 The Home Assistant harness imports `fcntl`, so the suite runs in WSL Ubuntu with
-Python 3.14, never on the Windows host:
+Python 3.14.2 or later, never on the Windows host:
 
 ```bash
 wsl -e bash -lc 'cd /mnt/c/Users/<you>/repos/ha_int_dashboard_editor && ~/socvenv/bin/python -m pytest tests -q'
 ```
 
 Venv: `python3.14 -m venv ~/socvenv && ~/socvenv/bin/pip install -r requirements_test.txt`.
-The harness pin 0.13.375 installs core 2026.10.4; CI asserts that version. That
-harness cannot be imported next to core 2026.12.0 (it imports
-`_clear_logger_overwrites` from the logger component, which 2026.12.0 no longer
-has), so until a newer harness is published only the tests that do not need the
-`hass` fixture can be run against 2026.12.0. The procedure is in "Checking against a
-core newer than the harness" below. The
-frontend package is pinned by hand because the panel tests set up the real
-`frontend` and `panel_custom` components and the harness does not install it. Move
-the pin together with the harness, to the `home-assistant-frontend` version in
-`homeassistant/package_constraints.txt` of the core release that harness installs
-(20261125.4 for core 2026.12.0). Dependabot is told to ignore the package so the pin
-does not drift ahead of the core under test. The full
-gate is `ruff check`, `mypy --python-version 3.14 custom_components/dashboard_editor/`,
-`pytest tests`, the frontend bundle drift check, and
-`python scripts/build_release_artifacts.py --validate-only`.
-
-## Checking against a core newer than the harness
-
-`test_yaml_files.py`, `test_reconcile.py`, `test_include_dir.py`, and
-`test_dashboards_config.py` use only the `config_dir` fixture. To run them against a
-core the harness does not support yet: make a separate venv, install
-`requirements_test.txt`, then install the newer `homeassistant` over it. Copy those
-four files to a scratch folder with a `conftest.py` that keeps only `FILES`,
-`write_tree`, and `config_dir`, link `custom_components` beside it, and start pytest
-with core imported first and the harness plugin off:
-
-```bash
-python -c "import homeassistant, sys, pytest; sys.exit(pytest.main(['tests', '-q', '-p', 'no:homeassistant']))"
-```
-
-Core 2026.12.0 must be imported before anything imports `httpx`, which is why
-pytest is started from Python. Verified on 2026-12-03 with core 2026.12.0: 41
-passed. `test_init.py` and `test_websocket.py` (9 tests) need the harness and were
-not run against 2026.12.0.
+The harness is `pytest-homeassistant`, which core publishes from its own
+`packages/pytest-homeassistant` with the version number of the core release, and
+each release pins `homeassistant` to that version. The pin 2026.12.0 therefore
+installs core 2026.12.0, and CI asserts that version and Python 3.14.2 or later, the
+floor core 2026.12 requires. Install no other harness next to it: the community
+`pytest-homeassistant-custom-component` supplies overlapping fixtures and stopped at
+core 2026.10.4. `pytest.ini` carries the settings the harness README asks for,
+including `-p no:respx`, which keeps the respx pytest plugin from importing httpx
+before core installs its alias. The frontend package is pinned by hand because the
+panel tests set up the real `frontend` and `panel_custom` components and the harness
+does not install it. Move the pin together with the harness, to the
+`home-assistant-frontend` version in `homeassistant/package_constraints.txt` of the
+core release that harness installs (20261125.4 for core 2026.12.0). Dependabot is
+told to ignore the package so the pin does not drift ahead of the core under test,
+and it groups `pytest-homeassistant` with `homeassistant`, which the harness pins
+exactly. The full gate is `ruff check`,
+`mypy --python-version 3.14 custom_components/dashboard_editor/`, `pytest tests`, the
+frontend bundle drift check, and `python scripts/build_release_artifacts.py --validate-only`.
 
 ## Frontend
 

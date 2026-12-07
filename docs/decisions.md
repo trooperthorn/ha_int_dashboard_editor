@@ -68,3 +68,21 @@ the user's call. That is why additions and removals under `!include_dir_list` an
 loader and not improved: subfolders are visited in the order the operating system
 lists them, so two subfolders at the same level have no guaranteed relative order in
 Home Assistant either.
+
+## 2026-12-07, minimum Home Assistant is 2026.12.0 and the tests run on pytest-homeassistant
+
+The community `pytest-homeassistant-custom-component` harness stopped at 0.13.375,
+which pins core 2026.10.4, so it cannot test any later core; `test_init.py` and
+`test_websocket.py` had not run against core 2026.12.0. Core now publishes its own
+harness, `pytest-homeassistant`, from `packages/pytest-homeassistant` with the version
+number of the core release, and each release pins `homeassistant` to that version. The
+suite runs on `pytest-homeassistant` 2026.12.0, so core 2026.12.0 is the only version
+the tests prove, and `hacs.json` and the README now name it as the minimum. The
+Marketplace does not install a release that needs a newer Home Assistant than the
+user runs and offers older versions instead, so an installation below 2026.12.0 stops
+receiving new releases. CI fails unless the installed `homeassistant` equals the pin
+and Python is 3.14.2 or later, the floor core 2026.12 requires.
+
+Rejected: keeping the community harness, which cannot test current core, and
+installing both packages, which the harness README forbids because they supply
+overlapping fixtures.
