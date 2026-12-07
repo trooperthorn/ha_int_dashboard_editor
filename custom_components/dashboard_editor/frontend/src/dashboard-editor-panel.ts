@@ -56,7 +56,6 @@ export class DashboardEditorPanel extends LitElement {
   static styles = css`
     :host {
       display: block;
-      background: var(--primary-background-color);
       color: var(--primary-text-color);
       min-height: 100vh;
     }

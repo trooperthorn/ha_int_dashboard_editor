@@ -15,6 +15,12 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    # The harness pins its core exactly, so the two only resolve together.
+    groups:
+      home-assistant:
+        patterns:
+          - homeassistant
+          - pytest-homeassistant
     # The frontend pin follows the core release the harness installs; see docs/operations.md.
     ignore:
       - dependency-name: home-assistant-frontend

@@ -49,7 +49,8 @@ From Home Assistant 2026.12 the built-in Marketplace shows the README below its 
 install button and leaves out anything between the `ha-marketplace:exclude-start`
 and `ha-marketplace:exclude-end` comments. The HACS steps are wrapped in them so
 that page does not tell the reader to add a custom repository; the Requirements
-line stays visible. Older versions show the whole README.
+line stays visible. Older versions show the whole README. Superseded on 2026-12-07:
+the wrapped section now gives the Marketplace path (see the entry of that date).
 
 ## 2026-12-03, directory includes are resolved and written back per file
 
@@ -68,3 +69,67 @@ the user's call. That is why additions and removals under `!include_dir_list` an
 loader and not improved: subfolders are visited in the order the operating system
 lists them, so two subfolders at the same level have no guaranteed relative order in
 Home Assistant either.
+
+## 2026-12-07, minimum Home Assistant is 2026.12.0 and the tests run on pytest-homeassistant
+
+The community `pytest-homeassistant-custom-component` harness stopped at 0.13.375,
+which pins core 2026.10.4, so it cannot test any later core; `test_init.py` and
+`test_websocket.py` had not run against core 2026.12.0. Core now publishes its own
+harness, `pytest-homeassistant`, from `packages/pytest-homeassistant` with the version
+number of the core release, and each release pins `homeassistant` to that version. The
+suite runs on `pytest-homeassistant` 2026.12.0, so core 2026.12.0 is the only version
+the tests prove, and `hacs.json` and the README now name it as the minimum. The
+Marketplace does not install a release that needs a newer Home Assistant than the
+user runs and offers older versions instead, so an installation below 2026.12.0 stops
+receiving new releases. CI fails unless the installed `homeassistant` equals the pin
+and Python is 3.14.2 or later, the floor core 2026.12 requires.
+
+Rejected: keeping the community harness, which cannot test current core, and
+installing both packages, which the harness README forbids because they supply
+overlapping fixtures.
+
+## 2026-12-07, the README installs from the Marketplace
+
+With the minimum at Home Assistant 2026.12.0, HACS cannot run: from 2026.11 the
+built-in Marketplace takes over a HACS installation, and Home Assistant blocks the HACS
+custom integration. The Installation section therefore gives the Marketplace path,
+with the `marketplace_repository` My link, and no HACS steps. It stays between the
+`ha-marketplace:exclude` markers, because the Marketplace page has its own install
+button. The steps after the install, adding the integration and finding the sidebar
+entry, moved out of the markers into Setup, because a reader of the Marketplace page
+needs them too. The badges at the top are for GitHub only, so they sit between
+markers as well.
+
+Rejected: keeping the HACS steps for older versions, which the 2026.12.0 minimum no
+longer serves.
+
+## 2026-12-07, manifest categories and no connectivity
+
+`categories` is `computers_network.cloud_developer_tools`. The editor is an
+administrator's tool inside Home Assistant, and core files its own tools of that kind
+there: the Debug console, the Profiler, and the Remote Python Debugger. It creates no
+entities and controls no device, so no device category or Helpers fits.
+`connectivity` is left out, because the editor reaches no device or service: it reads
+and writes Home Assistant's own configuration files and dashboards. The connectivity
+docs leave the key out for an integration that only calculates its result, and an
+empty list is invalid. The `host` value, whose description names the machine's CPU,
+disks, and files, is not used that way in core: only `sql`, `cmus`, `hdmi_cec`, and
+`pulseaudio_loopback` list it, each next to `network`, while `file`, `folder`,
+`filesize`, `systemmonitor`, and `debug_console` carry no `connectivity`.
+
+Rejected: `diy_makers`, whose description names firmware, message brokers, and generic
+connectors, none of which the editor is.
+
+## 2026-12-07, the HACS action still ignores `brands`
+
+The Marketplace catalog wants the HACS action to pass with no `ignore`. Its `brands`
+check passes when the integration ships `custom_components/dashboard_editor/brand/icon.png`
+or when the domain is listed in `home-assistant/brands`. Neither is true yet, and the
+icon is artwork for the owner to supply: the docs forbid Home Assistant branded images
+in a custom integration. The ignore stays until a 256 by 256 pixel `brand/icon.png`
+lands (`backlog.md`). The `license` ignore on branches other than `main` is gone:
+that check reads the repository's license from the GitHub API, which gives the same
+answer on every branch.
+
+Rejected: drawing a placeholder icon, which the Marketplace would show as the face of
+the integration.

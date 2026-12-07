@@ -1,6 +1,9 @@
 # Backlog
 
-- 2026-09-12 Brand icon: ship `brand/icon.png` for the integrations page.
+- 2026-09-12 Brand icon: ship a 256 by 256 pixel `brand/icon.png`, and optionally a
+  512 by 512 `icon@2x.png`, for the integrations page and the Marketplace, then drop
+  the `brands` ignore from `validate.yml`; the Marketplace catalog accepts no ignored
+  checks (`decisions.md`, 2026-12-07).
 - 2026-09-12 Repair issue when a registered YAML dashboard cannot be opened
   (missing file, `!secret`), instead of only the listing's problem column.
 - 2026-09-12 Detect each file's existing sequence indentation style instead of
@@ -13,9 +16,6 @@
   modification plus one insert. Harmless, but a `variables` comparison would be
   tighter.
 - 2026-09-12 Exception translations (quality scale `exception-translations`).
-- 2026-12-03 Move the harness pin and the CI core assert to a release built from
-  core 2026.12 once one exists, and run `test_init.py` and `test_websocket.py`
-  against it; harness 0.13.375 cannot be imported next to core 2026.12.0.
 - 2026-12-03 Core 2026.12.0 ignores the top-level `lovelace: mode:` key
   (`cv.removed`, logged, not fatal). The dashboards form still shows "Top-level
   mode"; drop that line and offer to remove the key from the file.
