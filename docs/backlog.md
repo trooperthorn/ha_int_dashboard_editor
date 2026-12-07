@@ -1,6 +1,9 @@
 # Backlog
 
-- 2026-09-12 Brand icon: ship `brand/icon.png` for the integrations page.
+- 2026-09-12 Brand icon: ship a 256 by 256 pixel `brand/icon.png`, and optionally a
+  512 by 512 `icon@2x.png`, for the integrations page and the Marketplace, then drop
+  the `brands` ignore from `validate.yml`; the Marketplace catalog accepts no ignored
+  checks (`decisions.md`, 2026-12-07).
 - 2026-09-12 Repair issue when a registered YAML dashboard cannot be opened
   (missing file, `!secret`), instead of only the listing's problem column.
 - 2026-09-12 Detect each file's existing sequence indentation style instead of

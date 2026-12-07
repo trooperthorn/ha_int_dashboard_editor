@@ -1,6 +1,9 @@
 {
   "domain": "dashboard_editor",
   "name": "Dashboard Editor",
+  "categories": [
+    "computers_network.cloud_developer_tools"
+  ],
   "codeowners": [
     "@trooperthorn"
   ],

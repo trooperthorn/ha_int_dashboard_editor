@@ -1,8 +1,10 @@
 # Dashboard Editor for Home Assistant
 
+<!-- ha-marketplace:exclude-start -->
 ![GitHub Release](https://img.shields.io/github/v/release/trooperthorn/ha_int_dashboard_editor?style=for-the-badge)
 ![HACS](https://img.shields.io/badge/HACS-Custom-orange.svg?style=for-the-badge)
 ![Home Assistant](https://img.shields.io/badge/Home_Assistant-2026.12.0-blue.svg?style=for-the-badge)
+<!-- ha-marketplace:exclude-end -->
 
 Home Assistant's own graphical editor for dashboards that live in YAML files, with
 the result written back into those files, `!include` fragments included.
@@ -30,13 +32,22 @@ Design, rules, security, and operations detail live in [docs/README.md](docs/REA
 <!-- ha-marketplace:exclude-start -->
 ## Installation
 
-1. Add `https://github.com/trooperthorn/ha_int_dashboard_editor` to HACS as a custom
-   repository of type Integration, then download Dashboard Editor.
-2. Restart Home Assistant.
-3. Settings, Devices and services, Add integration, Dashboard Editor. There are no
-   settings.
-4. The sidebar shows "Dashboard editor" for administrators.
+Install it from the Marketplace, which is built into Home Assistant since 2026.11 and
+replaces HACS:
+
+[![Open your Home Assistant instance and open a repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=trooperthorn&repository=ha_int_dashboard_editor&category=integration)
+
+The badge opens this repository in the Marketplace of your own Home Assistant. If the
+Marketplace does not know the repository yet, it offers to add it as a custom
+repository first, which needs a GitHub connection. Then install Dashboard Editor. A
+first install loads without a restart; after an update, a repair asks for one.
 <!-- ha-marketplace:exclude-end -->
+
+## Setup
+
+1. Settings, Devices and services, Add integration, Dashboard Editor. There are no
+   settings.
+2. The sidebar shows "Dashboard editor" for administrators.
 
 Requirements: Home Assistant 2026.12.0 or later and at least one dashboard declared
 with `mode: yaml` under `lovelace: dashboards:`.

@@ -94,5 +94,5 @@ None. Backups keep the last 20 commit sets under
   network file system with coarse timestamps can lag.
 - A scratch dashboard `edit-<id>` remains after a browser crash: open the panel and
   choose Discard, or Continue editing and then Commit.
-- The panel does not appear in the sidebar: the bundle is missing (HACS download
-  incomplete); the Core log says "Frontend bundle missing".
+- The panel does not appear in the sidebar: the bundle is missing (Marketplace
+  download incomplete); the Core log says "Frontend bundle missing".
