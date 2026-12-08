@@ -87,6 +87,12 @@ None. Backups keep the last 20 commit sets under
 - "uses !secret, which the editor does not resolve": the dashboard cannot be opened.
   Replace the secret with a literal in the dashboard, or leave that dashboard to the
   file editor.
+- "is the secrets file", "is hidden or inside a hidden folder", or "is not a .yaml or
+  .yml file": an `!include`, a file under an `!include_dir_*` directory, or a
+  dashboard file name reaches a file the editor never opens, because its content
+  would be copied into the browser. Move the shared YAML into an ordinary `.yaml`
+  file outside hidden folders and include that. A dashboard that needs a value from
+  `secrets.yaml` should use `!secret` and stay with the file editor.
 - "anchored or aliased node changed": the commit wrote everything else; make that one
   edit in the file. Anchors are left alone so an alias elsewhere keeps its meaning.
 - The live dashboard still shows the old version after a commit: choose Refresh from

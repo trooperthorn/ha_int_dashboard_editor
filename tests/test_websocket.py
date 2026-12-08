@@ -102,6 +102,34 @@ async def test_dashboards_config_commands(hass: HomeAssistant, hass_ws_client, s
     assert [e["url_path"] for e in after["result"]["entries"]] == ["lovelace", "mobile-dashboard"]
 
 
+async def test_secrets_file_never_reaches_the_panel(
+    hass: HomeAssistant, hass_ws_client, setup_entry, config_dir: Path
+) -> None:
+    """Neither an include nor a dashboard entry can pull secrets.yaml into the panel."""
+    (config_dir / "secrets.yaml").write_text("dash_title: not for the browser\n", encoding="utf-8")
+    (config_dir / "dashboards" / "overview.yaml").write_text(
+        "title: Overview\nviews: !include ../secrets.yaml\n", encoding="utf-8"
+    )
+    lovelace_before = (config_dir / "lovelace.yaml").read_text(encoding="utf-8")
+    client = await hass_ws_client(hass)
+
+    listing = await _call(client, {"type": "dashboard_editor/list"})
+    overview = next(d for d in listing["result"]["dashboards"] if d["id"] == "lovelace")
+    assert overview["supported"] is False and "secrets file" in overview["problem"]
+
+    resolved = await _call(client, {"type": "dashboard_editor/resolve", "dashboard_id": "lovelace"})
+    assert not resolved["success"] and resolved["error"]["code"] == "dashboard_file"
+    assert "not for the browser" not in str(resolved)
+
+    entry = await _call(
+        client,
+        {"type": "dashboard_editor/config/set", "url_path": "leak-dashboard", "filename": "secrets.yaml"},
+    )
+    assert not entry["success"] and entry["error"]["code"] == "dashboard_file"
+    assert "secrets file" in entry["error"]["message"]
+    assert (config_dir / "lovelace.yaml").read_text(encoding="utf-8") == lovelace_before
+
+
 async def test_non_admin_is_refused(hass: HomeAssistant, hass_ws_client, setup_entry, hass_read_only_access_token) -> None:
     client = await hass_ws_client(hass, hass_read_only_access_token)
     result = await _call(client, {"type": "dashboard_editor/list"})
