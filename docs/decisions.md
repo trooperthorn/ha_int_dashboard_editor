@@ -139,7 +139,7 @@ the integration.
 Home Assistant's loader follows an `!include` to any file inside or outside the
 configuration directory, and the editor followed it to any file inside. So
 `!include secrets.yaml` copied every secret into the scratch storage dashboard that
-every administrator's browser downloads, and `!include .storage/auth` did the same
+any administrator's browser can download, and `!include .storage/auth` did the same
 with the credential store, after which a commit could write an edit back into that
 JSON file in YAML syntax. The dashboards form accepted `secrets.yaml` as a dashboard
 file name for the same reason. The editor now refuses any target named

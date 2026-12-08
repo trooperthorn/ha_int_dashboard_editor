@@ -168,12 +168,12 @@ class DashboardFiles:
         """path_for for a file the editor will open as YAML.
 
         Home Assistant's loader follows an include to any file, but the editor
-        copies what it resolves into a storage dashboard that every administrator's
-        browser downloads and writes edits back as YAML. The target therefore has to
-        pass check_yaml_file twice: as written, because a secrets.yaml that links
-        elsewhere is still the file Home Assistant reads secrets from, and after
-        `..` and symlinks are followed, because an ordinary name can link into
-        .storage.
+        copies what it resolves into a storage dashboard that any administrator's
+        browser can download, and writes edits back as YAML. The target therefore
+        has to pass check_yaml_file twice: as written, because a secrets.yaml that
+        links elsewhere is still the file Home Assistant reads secrets from, and
+        after `..` and symlinks are followed, because an ordinary name can link
+        into .storage.
         """
         resolved = self.path_for(relative, base)
         self.check_yaml_file(Path(os.path.normpath(self._written(relative, base))))

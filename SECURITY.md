@@ -28,7 +28,13 @@ rollback/backup.
 
 Dashboard Editor writes dashboard YAML files and the `lovelace: dashboards:`
 block inside the Home Assistant configuration directory, on behalf of an
-administrator session only. Every path is confined to that directory. It does
-not read `secrets.yaml`; a dashboard that uses `!secret` is refused. It does
-not defend against a hostile administrator or a process that already has write
-access to the configuration directory. docs/security.md carries the full model.
+administrator session only. Every path is confined to that directory. It opens
+only `.yaml` and `.yml` files that are not named `secrets.yaml` and are not
+hidden or inside a hidden folder such as `.storage`, checked before and after
+symlinks are followed; an include or a dashboard file name that reaches any
+other file is refused, even though Home Assistant's loader would follow it,
+because the editor copies what it reads into a dashboard that any
+administrator's browser can download. A dashboard that uses `!secret` is
+refused. It does not defend against a hostile administrator or a process that
+already has write access to the configuration directory. docs/security.md
+carries the full model.

@@ -61,8 +61,8 @@ def private_files(config_dir: Path) -> Path:
     """Files inside the configuration directory that no dashboard may pull in.
 
     Home Assistant's loader would follow an include of any of them, but the editor
-    copies what it resolves into a storage dashboard every administrator's browser
-    downloads, and writes changes back as YAML.
+    copies what it resolves into a storage dashboard any administrator's browser
+    can download, and writes changes back as YAML.
     """
     (config_dir / "secrets.yaml").write_text("dash_title: not for the browser\n", encoding="utf-8")
     (config_dir / ".storage").mkdir(exist_ok=True)

@@ -73,7 +73,10 @@ Dashboards. Backups under `.storage/dashboard_editor/backups` can be deleted.
   rules are in `docs/design.md`.
 - A change to an anchored or aliased node (`&name`, `*name`) is reported and left to
   the file editor; the rest of the commit still lands.
-- Included paths must stay inside the configuration directory.
+- Included paths must stay inside the configuration directory. An include or a
+  dashboard file name cannot reach `secrets.yaml`, a hidden file or folder such as
+  `.storage`, or a file that is not `.yaml` or `.yml`, because the editor copies
+  what it reads into a dashboard that any administrator's browser can download.
 
 ## Example
 
