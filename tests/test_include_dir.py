@@ -120,6 +120,29 @@ def test_directory_outside_config_dir_and_cycles_are_refused(tree: Path) -> None
         _load(tree, "dashboards/loop.yaml")
 
 
+def test_hidden_directory_is_refused(tree: Path) -> None:
+    """The walk skips hidden entries below the directory, and the directory itself
+    must not be hidden either, so `.storage` and its backups stay out of reach."""
+    _write(tree, "dashboards/.private/views.yaml", "- title: Private\n  path: private\n")
+    _write(tree, "dashboards/hidden_dir.yaml", "views: !include_dir_merge_list .private\n")
+    with pytest.raises(DashboardFileError, match=r"dashboards/\.private/views\.yaml is hidden"):
+        _load(tree, "dashboards/hidden_dir.yaml")
+
+
+def test_link_in_a_directory_to_the_secrets_file_is_refused(tree: Path) -> None:
+    """The walk skips a file named secrets.yaml; a link under another name must not
+    bring the same content in through the merge."""
+    _write(tree, "secrets.yaml", "dash_title: never read\n")
+    _write(tree, "dashboards/named/a.yaml", "room_card:\n  card:\n    type: tile\n")
+    try:
+        (tree / "dashboards" / "named" / "b.yaml").symlink_to(tree / "secrets.yaml")
+    except OSError:
+        pytest.skip("this file system does not allow symlinks")
+    _write(tree, "dashboards/linked_dir.yaml", "templates: !include_dir_merge_named named\n")
+    with pytest.raises(DashboardFileError, match=r"^secrets\.yaml is the secrets file"):
+        _load(tree, "dashboards/linked_dir.yaml")
+
+
 def test_secret_inside_a_directory_file_is_refused(tree: Path) -> None:
     _write(tree, "dashboards/views/60_secret.yaml", "- title: !secret dash_title\n")
     with pytest.raises(DashboardFileError, match=r"60_secret\.yaml uses !secret"):

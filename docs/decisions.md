@@ -133,3 +133,28 @@ answer on every branch.
 
 Rejected: drawing a placeholder icon, which the Marketplace would show as the face of
 the integration.
+
+## 2026-12-07, includes cannot reach secrets.yaml, hidden paths, or non-YAML files
+
+Home Assistant's loader follows an `!include` to any file inside or outside the
+configuration directory, and the editor followed it to any file inside. So
+`!include secrets.yaml` copied every secret into the scratch storage dashboard that
+every administrator's browser downloads, and `!include .storage/auth` did the same
+with the credential store, after which a commit could write an edit back into that
+JSON file in YAML syntax. The dashboards form accepted `secrets.yaml` as a dashboard
+file name for the same reason. The editor now refuses any target named
+`secrets.yaml` in any letter case, any target with a part below the configuration
+directory that starts with a dot, and any target that does not end in `.yaml` or
+`.yml`. The rule is checked on the path as written and again after `..` and
+symlinks are followed: a `secrets.yaml` that links to another file is still the file
+Home Assistant reads secrets from, and an ordinary name can link into `.storage`. It
+applies to `!include`, to the files found under an `!include_dir_*` directory, to the
+dashboard file names Home Assistant registered, and to the file name in the
+dashboards form, and the loader checks it once more before any read so a new caller
+cannot skip it. A dashboard that breaks the rule is listed as unsupported with the
+reason, as one that uses `!secret` already is. A dashboard kept in a hidden folder
+can no longer be opened in the editor; moving it to an ordinary folder is the fix.
+
+Rejected: following Home Assistant exactly, which is the leak above, and refusing
+only `secrets.yaml`, which leaves `.storage` and its JSON files open to the same
+copy and rewrite.

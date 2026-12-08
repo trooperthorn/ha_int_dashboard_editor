@@ -97,7 +97,9 @@ class DashboardsConfig:
         filename = str(values.get("filename") or "")
         if not FILENAME_RE.match(filename):
             raise DashboardFileError("the file name must end in .yaml and stay relative")
-        target = self.files.path_for(filename)
+        # The same rule as an include: an entry here makes Home Assistant and then
+        # the editor load the file, and create file would write the template into it.
+        target = self.files.yaml_path_for(filename)
         file, dashboards = self._block()
         entry = dashboards.get(url_path)
         created = False

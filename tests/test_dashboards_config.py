@@ -65,6 +65,29 @@ def test_validation(config_dir: Path) -> None:
         cfg.remove("nope-nope")
 
 
+@pytest.mark.parametrize(
+    ("filename", "reason"),
+    [
+        ("secrets.yaml", "secrets file"),
+        ("dashboards/../secrets.yaml", "secrets file"),
+        (".storage/lovelace.yaml", "hidden"),
+        ("dashboards/.drafts/g.yaml", "hidden"),
+    ],
+)
+def test_private_or_hidden_file_name_is_refused(config_dir: Path, filename: str, reason: str) -> None:
+    """A dashboard entry must not point Home Assistant or the editor at these files,
+    and create file must not write the template into them."""
+    (config_dir / "secrets.yaml").write_text("dash_title: not for the browser\n", encoding="utf-8")
+    before = (config_dir / "lovelace.yaml").read_text(encoding="utf-8")
+    for create_file in (False, True):
+        with pytest.raises(DashboardFileError, match=reason):
+            _config(config_dir).upsert("leak-dashboard", {"filename": filename}, create_file)
+    assert (config_dir / "lovelace.yaml").read_text(encoding="utf-8") == before
+    assert (config_dir / "secrets.yaml").read_text(encoding="utf-8") == "dash_title: not for the browser\n"
+    assert not (config_dir / ".storage").exists()
+    assert not (config_dir / "dashboards" / ".drafts").exists()
+
+
 def test_inline_block_and_missing_key(config_dir: Path) -> None:
     (config_dir / "configuration.yaml").write_text("homeassistant:\n  name: T\n", encoding="utf-8")
     cfg = _config(config_dir)

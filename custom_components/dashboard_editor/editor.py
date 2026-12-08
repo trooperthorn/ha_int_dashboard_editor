@@ -76,7 +76,7 @@ class DashboardEditor:
         for item in self.yaml_dashboards().values():
             entry = {**item}
             try:
-                path = files.path_for(item["file"])
+                path = files.yaml_path_for(item["file"])
                 entry["file"] = files.relative(path)
                 files.resolve(files.load(path), path)
                 entry["includes"] = [f for f in files.loaded_files() if f != entry["file"]]
@@ -99,7 +99,7 @@ class DashboardEditor:
         item = self.yaml_dashboards().get(dashboard_id)
         if item is None:
             raise DashboardFileError(f"{dashboard_id} is not a YAML dashboard")
-        return files.path_for(item["file"])
+        return files.yaml_path_for(item["file"])
 
     def resolve(self, dashboard_id: str) -> dict[str, Any]:
         files = self._files()

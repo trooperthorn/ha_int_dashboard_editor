@@ -77,7 +77,12 @@ the dashboards collection, which core does not expose.
 - Multi-line strings are written as literal blocks. Quotes and comments on untouched
   scalars survive because the round-trip objects are reused.
 - Every included path is resolved relative to the including file, as Home Assistant
-  does, and must stay inside the configuration directory.
+  does, and must stay inside the configuration directory. Unlike Home Assistant, the
+  editor also refuses a target named `secrets.yaml`, a target with a part below the
+  configuration directory that starts with a dot (such as `.storage/auth`), and a
+  target that is not a `.yaml` or `.yml` file, because what it resolves is copied
+  into the browser and written back as YAML. The rule and its reasons are in
+  `security.md`.
 
 ## Directory includes
 

@@ -98,6 +98,7 @@ INCLUDE_DIR_TAGS: tuple[type[IncludeDirTag], ...] = (
 )
 
 SECRETS_FILE = "secrets.yaml"
+YAML_SUFFIXES = (".yaml", ".yml")
 
 
 def make_yaml() -> YAML:
@@ -140,17 +141,21 @@ class DashboardFiles:
         self._docs: dict[Path, Any] = {}
         self._texts: dict[Path, str] = {}
 
+    def _written(self, relative: str, base: Path | None) -> Path:
+        """The absolute path as written, before `..` and symlinks are followed."""
+        candidate = Path(relative)
+        if not candidate.is_absolute():
+            root = base.parent if base is not None else self.config_dir
+            candidate = root / candidate
+        return candidate
+
     def path_for(self, relative: str, base: Path | None = None) -> Path:
         """Resolve a path from the configuration directory or from another file's folder.
 
         The result must stay inside the configuration directory; `..` escapes,
         absolute paths outside it, and symlinks that leave it are refused.
         """
-        candidate = Path(relative)
-        if not candidate.is_absolute():
-            root = base.parent if base is not None else self.config_dir
-            candidate = root / candidate
-        resolved = candidate.resolve()
+        resolved = self._written(relative, base).resolve()
         try:
             resolved.relative_to(self.config_dir)
         except ValueError as err:
@@ -159,6 +164,46 @@ class DashboardFiles:
             ) from err
         return resolved
 
+    def yaml_path_for(self, relative: str, base: Path | None = None) -> Path:
+        """path_for for a file the editor will open as YAML.
+
+        Home Assistant's loader follows an include to any file, but the editor
+        copies what it resolves into a storage dashboard that every administrator's
+        browser downloads and writes edits back as YAML. The target therefore has to
+        pass check_yaml_file twice: as written, because a secrets.yaml that links
+        elsewhere is still the file Home Assistant reads secrets from, and after
+        `..` and symlinks are followed, because an ordinary name can link into
+        .storage.
+        """
+        resolved = self.path_for(relative, base)
+        self.check_yaml_file(Path(os.path.normpath(self._written(relative, base))))
+        self.check_yaml_file(resolved)
+        return resolved
+
+    def check_yaml_file(self, path: Path) -> None:
+        """Refuse the secrets file, anything hidden, and anything that is not YAML.
+
+        Only the part of the path below the configuration directory counts, so a
+        configuration directory such as ~/.homeassistant is not itself hidden. The
+        name is compared without case because on a case-insensitive file system
+        SECRETS.YAML opens the same file.
+        """
+        try:
+            parts = path.relative_to(self.config_dir).parts
+        except ValueError:
+            parts = (path.name,)
+        shown = "/".join(parts)
+        if path.name.lower() == SECRETS_FILE:
+            raise DashboardFileError(f"{shown} is the secrets file, which the editor never opens")
+        if any(part.startswith(".") for part in parts):
+            raise DashboardFileError(
+                f"{shown} is hidden or inside a hidden folder, which the editor does not open"
+            )
+        if path.suffix.lower() not in YAML_SUFFIXES:
+            raise DashboardFileError(
+                f"{shown} is not a .yaml or .yml file, which the editor does not open"
+            )
+
     def relative(self, path: Path) -> str:
         return path.resolve().relative_to(self.config_dir).as_posix()
 
@@ -166,6 +211,9 @@ class DashboardFiles:
         """The round-trip document for a file, loaded once and cached."""
         if path in self._docs:
             return self._docs[path]
+        # Every read passes here and only files read here are ever written back, so
+        # this check holds even for a caller that skipped yaml_path_for.
+        self.check_yaml_file(path)
         try:
             text = path.read_text(encoding="utf-8")
         except FileNotFoundError as err:
@@ -184,12 +232,15 @@ class DashboardFiles:
         return sorted(self.relative(p) for p in self._docs)
 
     def include_target(self, tag: IncludeTag, base: Path) -> Path:
-        return self.path_for(tag.path, base)
+        return self.yaml_path_for(tag.path, base)
 
     def include_dir_files(self, tag: IncludeDirTag, base: Path) -> list[Path]:
         """The files a directory include reads, in the order Home Assistant reads them.
 
-        A missing directory yields no files, as it does in Home Assistant.
+        A missing directory yields no files, as it does in Home Assistant. The walk
+        skips what the loader skips; every file it keeps must still pass the YAML
+        file rule, which refuses a hidden directory named by the tag itself and a
+        file that links to a refused file.
         """
         if not tag.path:
             raise DashboardFileError(f"{self.relative(base)} uses {tag.yaml_tag} without a directory")
@@ -201,7 +252,7 @@ class DashboardFiles:
                 if name.startswith(".") or name == SECRETS_FILE:
                     continue
                 if fnmatch.fnmatch(name, "*.yaml"):
-                    found.append(self.path_for(os.path.join(root, name)))
+                    found.append(self.yaml_path_for(os.path.join(root, name)))
         return found
 
     def _resolve_dir(self, tag: IncludeDirTag, base: Path, seen: tuple[Path, ...]) -> Any:
