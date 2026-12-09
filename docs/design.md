@@ -97,7 +97,7 @@ with no directory is refused.
 
 | Tag | Resolved value | Files that do not fit |
 | --- | --- | --- |
-| `!include_dir_merge_list` | One list: the lists of all files, concatenated. | A file whose top level is not a list is ignored. |
+| `!include_dir_merge_list` | One list: the lists of all files, concatenated. | A file whose top level is not a list is ignored. A file whose whole content is `!include other.yaml` counts as the list in other.yaml. |
 | `!include_dir_list` | One list with one item per file. | An empty file is left out. |
 | `!include_dir_merge_named` | One mapping: the mappings of all files merged, a later file winning on a repeated key. | A file whose top level is not a mapping is ignored. |
 | `!include_dir_named` | One mapping keyed by file name without the extension. | An empty file becomes an empty mapping. |
@@ -114,6 +114,12 @@ verbatim in the parent.
   each other item is removed from its old file and inserted, as plain YAML, in the
   file of its new neighbour. A directory with no list file cannot take items; the
   addition is reported under "blocked".
+- A directory file whose whole content is an `!include` (or a chain of them) is
+  written through to the file it includes, the same way Home Assistant reads it, so
+  that file owns the items. Skipping it would hand its items to the next list file,
+  which then holds a second copy. A file that yields items through another tag at
+  its top level, or two directory files that lead to the same file, cannot be
+  written back safely and the save is reported under "blocked".
 - `!include_dir_merge_named`: a changed key is written in the last file that defines
   it, the one whose value Home Assistant uses. A removed key is deleted from every
   file that defines it, because an earlier file's value would otherwise take over. A

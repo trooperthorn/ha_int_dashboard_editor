@@ -293,3 +293,98 @@ def test_tag_path_quotes_are_written_plain(tree: Path) -> None:
     config["title"] = "R"
     _plan, changed = _apply(files, root, config)
     assert changed["dashboards/quoted.yaml"] == "title: R\nviews: !include_dir_merge_list views/\n"
+
+
+SHARED = "dashboards/column.yaml"
+SHARED_TREE: dict[str, str] = {
+    SHARED: "views:\n  - title: Home\n    cards: !include_dir_merge_list column\n",
+    "dashboards/column/10_shared.yaml": "# Shared with another dashboard.\n!include ../weather.yaml\n",
+    "dashboards/weather.yaml": "- type: clock\n- type: heading\n  heading: Weather\n",
+    "dashboards/column/20_local.yaml": "- type: heading\n  heading: House\n- type: tile\n  entity: lock.front\n",
+}
+
+
+def _shared(config_dir: Path, extra: dict[str, str] | None = None) -> tuple[DashboardFiles, Path, Any]:
+    for rel, text in {**SHARED_TREE, **(extra or {})}.items():
+        _write(config_dir, rel, text)
+    return _load(config_dir, SHARED)
+
+
+def test_merge_list_file_that_is_one_include_owns_its_items(config_dir: Path) -> None:
+    """An edit next to cards that come from a one-line `!include` file must not copy them.
+
+    The editor used to skip such a file as "not a list", give every card to the
+    next list file, and so write the included cards a second time.
+    """
+    files, root, config = _shared(config_dir)
+    cards = config["views"][0]["cards"]
+    assert [c.get("heading") for c in cards] == [None, "Weather", "House", None]
+    cards[3]["entity"] = "lock.back"
+    plan, changed = _apply(files, root, config)
+    assert plan.blocked == [] and plan.warnings == []
+    assert plan.files == ["dashboards/column/20_local.yaml"]
+    assert "clock" not in changed["dashboards/column/20_local.yaml"]
+    _write_changed(config_dir, changed)
+    assert _load(config_dir, SHARED)[2] == config == _core(config_dir, SHARED)
+
+
+def test_edit_to_an_included_item_lands_in_the_included_file(config_dir: Path) -> None:
+    files, root, config = _shared(config_dir)
+    config["views"][0]["cards"][1]["heading"] = "Local weather"
+    plan, changed = _apply(files, root, config)
+    assert plan.files == ["dashboards/weather.yaml"]
+    assert changed["dashboards/weather.yaml"].endswith(
+        "heading: Local weather\n"
+    )
+    assert "dashboards/column/10_shared.yaml" not in changed
+    _write_changed(config_dir, changed)
+    assert _load(config_dir, SHARED)[2] == config == _core(config_dir, SHARED)
+
+
+def test_removing_a_duplicated_copy_is_written(config_dir: Path) -> None:
+    """The state the old bug left behind can now be repaired from the editor."""
+    duplicated = SHARED_TREE["dashboards/weather.yaml"] + SHARED_TREE["dashboards/column/20_local.yaml"]
+    files, root, config = _shared(config_dir, {"dashboards/column/20_local.yaml": duplicated})
+    cards = config["views"][0]["cards"]
+    assert len(cards) == 6
+    del cards[2:4]
+    plan, changed = _apply(files, root, config)
+    assert plan.blocked == []
+    assert plan.files == ["dashboards/column/20_local.yaml"]
+    assert changed["dashboards/column/20_local.yaml"] == SHARED_TREE["dashboards/column/20_local.yaml"]
+    _write_changed(config_dir, changed)
+    assert _load(config_dir, SHARED)[2] == config == _core(config_dir, SHARED)
+
+
+def test_two_directory_files_leading_to_one_file_are_refused(config_dir: Path) -> None:
+    files, root, config = _shared(config_dir, {"dashboards/column/15_again.yaml": "!include ../weather.yaml\n"})
+    config["views"][0]["cards"][-1]["entity"] = "lock.back"
+    plan, changed = _apply(files, root, config)
+    assert changed == {}
+    assert plan.blocked and "both lead to dashboards/weather.yaml" in plan.blocked[0]
+
+
+def test_directory_file_with_an_unfollowable_list_tag_is_refused(config_dir: Path) -> None:
+    files, root, config = _shared(
+        config_dir,
+        {
+            "dashboards/column/10_shared.yaml": "!include_dir_merge_list ../more\n",
+            "dashboards/more/a.yaml": "- type: clock\n",
+        },
+    )
+    config["views"][0]["cards"][-1]["entity"] = "lock.back"
+    plan, changed = _apply(files, root, config)
+    assert changed == {}
+    assert plan.blocked and "cannot write back" in plan.blocked[0]
+
+
+def test_merge_named_file_that_is_one_include_owns_its_keys(config_dir: Path) -> None:
+    _write(config_dir, "dashboards/t.yaml", "t: !include_dir_merge_named tpl\n")
+    _write(config_dir, "dashboards/tpl/a.yaml", "!include ../shared_tpl.yaml\n")
+    _write(config_dir, "dashboards/shared_tpl.yaml", "room:\n  card:\n    type: tile\n")
+    files, root, config = _load(config_dir, "dashboards/t.yaml")
+    config["t"]["room"]["card"]["type"] = "button"
+    plan, changed = _apply(files, root, config)
+    assert plan.blocked == [] and plan.files == ["dashboards/shared_tpl.yaml"]
+    _write_changed(config_dir, changed)
+    assert _load(config_dir, "dashboards/t.yaml")[2] == config == _core(config_dir, "dashboards/t.yaml")
