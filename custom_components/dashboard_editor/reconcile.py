@@ -193,8 +193,57 @@ class Reconciler:
         self._record(file, path, "include_dropped", tag.path)
         return True, self._fresh(new)
 
+    def _follow(self, target: Path, doc: Any) -> tuple[Path, Any]:
+        """The file that holds a directory file's value, following a top-level `!include` chain.
+
+        A file whose whole content is `!include other.yaml` contributes the value of
+        other.yaml, so that is the file an edit belongs in. Cycles were already
+        refused when the directory was resolved.
+        """
+        while isinstance(doc, IncludeTag):
+            target = self.files.include_target(doc, target)
+            doc = self.files.load(target)
+        return target, doc
+
+    def _owners(
+        self, docs: list[tuple[Path, Any]], kind: type, file: Path, path: str
+    ) -> list[tuple[Path, Any]] | None:
+        """The files that can hold the items of a merged directory, or None when blocked.
+
+        A file that yields a value of the merged kind but cannot be written back
+        (another tag at its top level), or two files that lead to the same file,
+        would let items be reassigned to a different file and so appear twice once
+        Home Assistant merges the directory again; both are refused instead.
+        """
+        owners: list[tuple[Path, Any]] = []
+        seen: dict[Path, Path] = {}
+        plain = dict if kind is CommentedMap else list
+        for target, doc in docs:
+            owner, value = self._follow(target, doc)
+            if isinstance(value, kind):
+                if owner in seen:
+                    self._blocked(
+                        file,
+                        path,
+                        f"{self._rel(seen[owner])} and {self._rel(target)} both lead to "
+                        f"{self._rel(owner)}; edit the files directly",
+                    )
+                    return None
+                seen[owner] = target
+                owners.append((owner, value))
+            elif value is not None and isinstance(self._resolved(value, owner), plain):
+                self._blocked(
+                    file,
+                    path,
+                    f"{self._rel(target)} yields its items through a tag the editor cannot "
+                    "write back; edit the files directly",
+                )
+                return None
+        return owners
+
     def _file_root(self, doc: Any, new: Any, target: Path) -> None:
         """Reconcile the top-level value of one file of a directory include."""
+        target, doc = self._follow(target, doc)
         if isinstance(doc, CommentedMap) and isinstance(new, dict):
             self._map(doc, new, target, "")
         elif isinstance(doc, CommentedSeq) and isinstance(new, list):
@@ -205,7 +254,9 @@ class Reconciler:
     def _dir_merge_list(
         self, docs: list[tuple[Path, Any]], new: list[Any], file: Path, path: str
     ) -> None:
-        lists = [(target, doc) for target, doc in docs if isinstance(doc, CommentedSeq)]
+        lists = self._owners(docs, CommentedSeq, file, path)
+        if lists is None:
+            return
         if not lists:
             self._blocked(file, path, "the directory has no list file to hold the items; add one")
             return
@@ -250,7 +301,9 @@ class Reconciler:
     def _dir_merge_named(
         self, docs: list[tuple[Path, Any]], new: dict[str, Any], file: Path, path: str
     ) -> None:
-        maps = [(target, doc) for target, doc in docs if isinstance(doc, CommentedMap)]
+        maps = self._owners(docs, CommentedMap, file, path)
+        if maps is None:
+            return
         owner: dict[Any, tuple[Path, CommentedMap]] = {}
         for target, doc in maps:
             for key in doc:
