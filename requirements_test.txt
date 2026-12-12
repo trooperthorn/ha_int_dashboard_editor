@@ -1,4 +1,4 @@
-pytest-homeassistant==2026.12.0
+pytest-homeassistant==2026.12.1
 # The harness leaves the frontend package out; the panel tests need it, and the pin follows the core release the harness installs (docs/operations.md).
 home-assistant-frontend==20261125.4
 ruamel.yaml==0.19.1
