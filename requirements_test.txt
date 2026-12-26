@@ -5,4 +5,4 @@ habluetooth==9.0.0
 home-assistant-frontend==20261125.4
 ruamel.yaml==0.19.1
 mypy==2.4.1
-ruff==0.17.7
+ruff==0.17.8
