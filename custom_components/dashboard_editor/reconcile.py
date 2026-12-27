@@ -11,6 +11,7 @@ explained in docs/design.md.
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -153,8 +154,10 @@ class Reconciler:
         return False, node
 
     def _include(self, tag: IncludeTag, new: Any, file: Path, path: str) -> tuple[bool, Any]:
-        target = self.files.include_target(tag, file)
-        included = self.files.load(target)
+        target, included = self._follow(file, tag)
+        if isinstance(included, IncludeDirTag) and isinstance(new, dict if included.named else list):
+            self._include_dir(included, new, target, "")
+            return False, tag
         if isinstance(included, CommentedMap) and isinstance(new, dict):
             self._map(included, new, target, "")
             return False, tag
@@ -194,11 +197,11 @@ class Reconciler:
         return True, self._fresh(new)
 
     def _follow(self, target: Path, doc: Any) -> tuple[Path, Any]:
-        """The file that holds a directory file's value, following a top-level `!include` chain.
+        """The file that holds a value, following an `!include` and any top-level chain of them.
 
         A file whose whole content is `!include other.yaml` contributes the value of
         other.yaml, so that is the file an edit belongs in. Cycles were already
-        refused when the directory was resolved.
+        refused when the value was resolved.
         """
         while isinstance(doc, IncludeTag):
             target = self.files.include_target(doc, target)
@@ -266,7 +269,7 @@ class Reconciler:
             for item in doc:
                 originals.append(self._resolved(item, target))
                 owners.append(index)
-        pairing = _pair(originals, new)
+        pairing = _pair_in_place(originals, new)
         assigned = _monotonic_owners([None if match is None else owners[match] for match in pairing])
         for index, (target, doc) in enumerate(lists):
             segment = [value for value, owner in zip(new, assigned, strict=True) if owner == index]
@@ -357,19 +360,14 @@ class Reconciler:
 
     def _list(self, node: CommentedSeq, new: list[Any], file: Path, path: str) -> None:
         resolved = [self._resolved(item, file) for item in node]
-        # Position by position when the shapes line up and nothing merely moved;
-        # a moved card is found by the matching passes below instead.
-        if len(node) == len(new) and all(
-            _compatible(o, n) and (o == n or n not in resolved)
-            for o, n in zip(resolved, new, strict=True)
-        ):
+        pairing = _pair_in_place(resolved, new)
+        if len(node) == len(new) and pairing == list(range(len(new))):
             for index, (item, value) in enumerate(zip(list(node), new, strict=True)):
                 replace, replacement = self._node(item, value, file, _join(path, index))
                 if replace:
                     node[index] = replacement
             return
 
-        pairing = _pair(resolved, new)
         used = [i in pairing for i in range(len(node))]
 
         for i, item in enumerate(node):
@@ -393,8 +391,7 @@ class Reconciler:
                 rebuilt.insert(min(index, len(rebuilt)), item)
 
         if [id(x) for x in rebuilt] != [id(x) for x in node]:
-            if pairing != list(range(len(new))) or len(new) != len(node):
-                self._record(file, path, "reorder" if len(new) == len(node) else "resize")
+            self._record(file, path, "reorder" if len(new) == len(node) else "resize")
             del node[:]
             node.extend(rebuilt)
 
@@ -409,22 +406,51 @@ def _pair(resolved: list[Any], new: list[Any]) -> list[int | None]:
                 used[i] = True
                 pairing[j] = i
                 break
+    # Sections and many cards have no name, so several originals can carry the same
+    # identity. The most alike pair is settled first: going item by item would let a
+    # new section take the include files of the edited one next to it.
+    old_values = {i: _values(original) for i, original in enumerate(resolved) if not used[i]}
+    candidates: list[tuple[float, int, int, int]] = []
     for j, value in enumerate(new):
         if pairing[j] is not None:
             continue
         identity = _card_identity(value)
-        best: int | None = None
-        for i, original in enumerate(resolved):
-            if used[i] or not _compatible(original, value):
+        new_values = _values(value)
+        for i, values in old_values.items():
+            if not _compatible(resolved[i], value) or _card_identity(resolved[i]) != identity:
                 continue
-            if identity is not None and _card_identity(original) != identity:
+            shared = values & new_values
+            if identity is not None and identity[1] is None and all(key == "type" for key, _value in shared):
                 continue
-            if best is None or abs(i - j) < abs(best - j):
-                best = i
-        if best is not None:
-            used[best] = True
-            pairing[j] = best
+            alike = 2 * shared.total() / ((values.total() + new_values.total()) or 1)
+            candidates.append((-alike, abs(i - j), j, i))
+    for _alike, _distance, j, i in sorted(candidates):
+        if pairing[j] is None and not used[i]:
+            used[i] = True
+            pairing[j] = i
     return pairing
+
+
+def _pair_in_place(resolved: list[Any], new: list[Any]) -> list[int | None]:
+    """_pair, where an item it could not match continues the original at its position.
+
+    Only when the list kept its length and nothing moved: then a card with another
+    type is that card edited, and stays in the file it came from.
+    """
+    pairing = _pair(resolved, new)
+    if len(resolved) != len(new) or any(i not in (None, j) for j, i in enumerate(pairing)):
+        return pairing
+    return [j if _compatible(resolved[j], value) else None for j, value in enumerate(new)]
+
+
+def _values(value: Any, key: Any = None) -> Counter[tuple[Any, Any]]:
+    """Every scalar inside a value with the key it is under, to measure how alike two items are."""
+    if not isinstance(value, (dict, list)):
+        return Counter([(key, value)])
+    found: Counter[tuple[Any, Any]] = Counter()
+    for child_key, child in value.items() if isinstance(value, dict) else ((key, v) for v in value):
+        found.update(_values(child, child_key))
+    return found
 
 
 def _monotonic_owners(owners: list[int | None]) -> list[int]:

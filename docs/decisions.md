@@ -158,3 +158,17 @@ can no longer be opened in the editor; moving it to an ordinary folder is the fi
 Rejected: following Home Assistant exactly, which is the leak above, and refusing
 only `secrets.yaml`, which leaves `.storage` and its JSON files open to the same
 copy and rewrite.
+
+## 2026-12-27, the editor writes text for YAML 1.1 and reads plain scalars as Home Assistant does
+
+A save wrote the condition `state: "on"` as `state: on`, which Home Assistant loads as
+`true`, so the condition never matched again. Alternatives: switch ruamel to YAML 1.1
+(rejected; it writes a `%YAML 1.1` directive into every file and changes how the rest of
+the file is read), or quote every string (rejected; it rewrites the style of every card
+the editor adds). Only text that YAML 1.1 would read as another type is quoted.
+
+Quoting alone was not enough. ruamel loads an existing plain `off` as text, so moving
+that card would have written `'off'` where Home Assistant had read `false`. Such scalars
+are now marked when loaded, written back unchanged, and resolved to Home Assistant's
+value. A draft opened by an earlier version still holds the text, and committing it
+writes that text; discard such a draft and open the dashboard again.

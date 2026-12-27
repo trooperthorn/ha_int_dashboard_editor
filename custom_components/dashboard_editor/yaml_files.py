@@ -4,7 +4,7 @@ Every file is loaded once per session with ruamel.yaml in round-trip mode, so
 comments, key order, quoting, and anchors survive a write. `!include` nodes stay
 IncludeTag objects and `!include_dir_*` nodes stay IncludeDirTag objects in the
 tree; they are followed only when a resolved copy is requested. Path rules, the
-directory rules, and the refusal list are in docs/design.md.
+directory rules, the refusal list, and the YAML 1.1 rule are in docs/design.md.
 """
 
 from __future__ import annotations
@@ -14,10 +14,13 @@ import os
 from pathlib import Path
 from typing import Any
 
+import yaml as pyyaml
 from homeassistant.exceptions import HomeAssistantError
 from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap, CommentedSeq, TaggedScalar
-from ruamel.yaml.scalarstring import LiteralScalarString
+from ruamel.yaml.constructor import RoundTripConstructor
+from ruamel.yaml.representer import RoundTripRepresenter
+from ruamel.yaml.scalarstring import LiteralScalarString, PlainScalarString
 
 
 class DashboardFileError(HomeAssistantError):
@@ -100,10 +103,56 @@ INCLUDE_DIR_TAGS: tuple[type[IncludeDirTag], ...] = (
 SECRETS_FILE = "secrets.yaml"
 YAML_SUFFIXES = (".yaml", ".yml")
 
+STR_TAG = "tag:yaml.org,2002:str"
+# PyYAML, which Home Assistant loads files with, leaves y and n alone; other YAML 1.1
+# readers take them for booleans.
+SWITCH_WORDS = frozenset({"y", "n", "yes", "no", "on", "off"})
+_YAML_1_1 = pyyaml.resolver.Resolver()
+
+
+def _is_ambiguous(value: str) -> bool:
+    """True when YAML 1.1 reads this text, written without quotes, as something else."""
+    if value.lower() in SWITCH_WORDS:
+        return True
+    return bool(_YAML_1_1.resolve(pyyaml.ScalarNode, value, (True, False)) != STR_TAG)
+
+
+class AmbiguousScalar(str):
+    """Unquoted text from a file that ruamel (YAML 1.2) and Home Assistant (1.1) read differently.
+
+    It is written back as it was found and resolves to the value Home Assistant reads.
+    Not a ruamel ScalarString: assigning over one of those gives the new text its type.
+    With an anchor the text stays ruamel's PlainScalarString, which is also written as found.
+    """
+
+    __slots__ = ()
+
+
+class _Constructor(RoundTripConstructor):
+    def construct_scalar(self, node: Any) -> Any:
+        value = super().construct_scalar(node)
+        if type(value) is str and node.tag == STR_TAG and _is_ambiguous(value):
+            return AmbiguousScalar(value)
+        return value
+
+
+class _Representer(RoundTripRepresenter):
+    """A subclass, because representers are registered per class and other integrations use ruamel too."""
+
+
+def _represent_str(representer: Any, data: str) -> Any:
+    return representer.represent_scalar(STR_TAG, data, style="'" if _is_ambiguous(data) else None)
+
+
+_Representer.add_representer(str, _represent_str)
+_Representer.add_representer(AmbiguousScalar, RoundTripRepresenter.represent_str)
+
 
 def make_yaml() -> YAML:
     """A round-trip loader and dumper in the style Home Assistant files use."""
     yaml = YAML()
+    yaml.Constructor = _Constructor
+    yaml.Representer = _Representer
     yaml.preserve_quotes = True
     yaml.width = 4096
     yaml.indent(mapping=2, sequence=4, offset=2)
@@ -352,6 +401,8 @@ def plain_scalar(value: Any) -> Any:
         return int(value)
     if isinstance(value, float):
         return float(value)
+    if isinstance(value, (AmbiguousScalar, PlainScalarString)) and _is_ambiguous(value):
+        return pyyaml.safe_load(value)
     if isinstance(value, str):
         return str(value)
     return value
