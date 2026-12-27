@@ -77,6 +77,13 @@ the dashboards collection, which core does not expose.
   file. A target whose whole content is another `!include` or an `!include_dir_*` tag
   is followed to the files behind it, and both tags stay. When the kinds differ (a list fragment replaced by one card) the include is
   replaced by the inline value in the parent and the plan carries a warning.
+- A file can be included at several places of one dashboard, by `!include` or through a
+  directory. Each place is compared with the file as it was read, so an edit at one of
+  them is written once, and it shows at every place because they share the file. A place
+  left alone does not undo it. When two places change the same file differently, neither
+  change is written: both are reported under "blocked" and the draft is kept. Writing the
+  first would let the next commit of that draft replace it with the second. For a merged
+  directory this covers every file the place changes, because an item can move between them.
 - Anchored or aliased nodes and tagged scalars other than the include tags are never
   modified: a change to one is reported under "blocked" and the rest of the commit
   proceeds. `!secret`, `!env_var`, `!input` and merge keys make a dashboard
