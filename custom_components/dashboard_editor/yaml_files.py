@@ -228,6 +228,16 @@ class DashboardFiles:
         self._texts[path] = text
         return doc
 
+    def originals(self) -> DashboardFiles:
+        """The loaded files as plain data, which edits to the documents do not reach."""
+        copy = DashboardFiles(self.config_dir)
+        copy._docs = {path: self.resolve(doc, path) for path, doc in list(self._docs.items())}
+        return copy
+
+    def reset(self) -> None:
+        """Drop every edit made to the documents since their files were read or written."""
+        self._docs = {path: self._yaml.load(text) for path, text in self._texts.items()}
+
     def loaded_files(self) -> list[str]:
         return sorted(self.relative(p) for p in self._docs)
 

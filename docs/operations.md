@@ -95,6 +95,9 @@ None. Backups keep the last 20 commit sets under
   `secrets.yaml` should use `!secret` and stay with the file editor.
 - "anchored or aliased node changed": the commit wrote everything else; make that one
   edit in the file. Anchors are left alone so an alias elsewhere keeps its meaning.
+- "included at several places that were edited differently": the dashboard shows one file
+  more than once and the draft changes it in different ways. Nothing was written to that
+  file. Make the same edit at each place, or undo it at all but one, and commit again.
 - The live dashboard still shows the old version after a commit: choose Refresh from
   its three-dot menu. The file is re-read when its modification time moves; a
   network file system with coarse timestamps can lag.

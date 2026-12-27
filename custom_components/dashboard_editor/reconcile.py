@@ -87,6 +87,11 @@ class Reconciler:
     def __init__(self, files: DashboardFiles) -> None:
         self.files = files
         self.plan = Plan()
+        # A file can be included at several places. Each place is compared with the file
+        # as it was read, not with what an edit at an earlier place made of it.
+        self._before = files
+        self._edited: dict[Path, Any] = {}
+        self._conflicts: set[Path] = set()
 
     def apply(self, root_file: Path, new_config: dict[str, Any]) -> Plan:
         doc = self.files.load(root_file)
@@ -94,7 +99,17 @@ class Reconciler:
             raise ValueError(f"{self.files.relative(root_file)} is not a mapping at the top level")
         if not isinstance(new_config, dict):
             raise ValueError("the edited dashboard is not a mapping")
+        self.files.resolve(doc, root_file)
+        self._before = self.files.originals()
         self._map(doc, new_config, root_file, "")
+        if self._conflicts:
+            # The first of two conflicting edits is already in the documents, so start over
+            # without it. Writing it would let the next commit of the kept draft, where only
+            # the second still differs, replace it.
+            self.files.reset()
+            self.plan = Plan()
+            self._edited = {}
+            self._map(self.files.load(root_file), new_config, root_file, "")
         return self.plan
 
     def _rel(self, file: Path) -> str:
@@ -104,7 +119,9 @@ class Reconciler:
         self.plan.changes.append(Change(self._rel(file), path or "(root)", kind, detail))
 
     def _blocked(self, file: Path, path: str, why: str) -> None:
-        self.plan.blocked.append(f"{self._rel(file)} {path or '(root)'}: {why}")
+        line = f"{self._rel(file)} {path or '(root)'}: {why}"
+        if line not in self.plan.blocked:
+            self.plan.blocked.append(line)
 
     def _fresh(self, value: Any) -> Any:
         """A new subtree for the file, with multi-line strings as literal blocks."""
@@ -123,7 +140,47 @@ class Reconciler:
         return value
 
     def _resolved(self, node: Any, file: Path) -> Any:
-        return self.files.resolve(node, file)
+        """The value a node had before any edit; the node's own file must not be edited yet."""
+        return self._before.resolve(node, file)
+
+    def _conflicting(self, file: Path, new: Any) -> bool:
+        """True when this place wants another change to a file than an earlier place did."""
+        if _unedited(self._before.load(file), new):
+            return False
+        earlier = self._edited.get(file, new)
+        if not (_unedited(earlier, new) or _unedited(new, earlier)):
+            self._conflicts.add(file)
+        return file in self._conflicts
+
+    def _claim(self, file: Path, new: Any) -> bool:
+        """True when a file's top-level value has to be reconciled for this place.
+
+        False when this place did not change it, or an earlier place already made the
+        same change.
+        """
+        if self._conflicting(file, new):
+            why = "included at several places that were edited differently; make the same edit at each"
+            self._blocked(file, "", why)
+            return False
+        if file in self._edited or _unedited(self._before.load(file), new):
+            return False
+        self._edited[file] = new
+        return True
+
+    def _directory_conflict(self, parts: list[tuple[Path, Any]], file: Path, path: str) -> bool:
+        """Block a merged directory at this place when any of its files is in conflict.
+
+        An item can move between its files, so writing only some of them could lose it.
+        """
+        found = [self._rel(target) for target, new in parts if self._conflicting(target, new)]
+        if found:
+            self._blocked(
+                file,
+                path,
+                f"{', '.join(found)} is included at several places that were edited differently; "
+                "make the same edit at each",
+            )
+        return bool(found)
 
     def _node(self, node: Any, new: Any, file: Path, path: str) -> tuple[bool, Any]:
         """Reconcile one node; returns (replace_in_parent, value)."""
@@ -262,21 +319,27 @@ class Reconciler:
             return
         originals: list[Any] = []
         owners: list[int] = []
-        for index, (target, doc) in enumerate(lists):
-            for item in doc:
-                originals.append(self._resolved(item, target))
+        for index, (target, _doc) in enumerate(lists):
+            for item in self._before.load(target):
+                originals.append(item)
                 owners.append(index)
         pairing = _pair(originals, new)
         assigned = _monotonic_owners([None if match is None else owners[match] for match in pairing])
-        for index, (target, doc) in enumerate(lists):
-            segment = [value for value, owner in zip(new, assigned, strict=True) if owner == index]
+        segments = [
+            [value for value, owner in zip(new, assigned, strict=True) if owner == index]
+            for index in range(len(lists))
+        ]
+        targets = [target for target, _doc in lists]
+        if self._directory_conflict(list(zip(targets, segments, strict=True)), file, path):
+            return
+        for (target, doc), segment in zip(lists, segments, strict=True):
             self._list(doc, segment, target, "")
 
     def _dir_list(
         self, docs: list[tuple[Path, Any]], new: list[Any], file: Path, path: str
     ) -> None:
         entries = [(target, doc) for target, doc in docs if doc is not None]
-        originals = [self._resolved(doc, target) for target, doc in entries]
+        originals = [self._before.load(target) for target, _doc in entries]
         if len(entries) != len(new) or _pair(originals, new) != list(range(len(new))):
             self._blocked(file, path, "each item is a file; add, remove, or rename the file directly")
             return
@@ -304,36 +367,34 @@ class Reconciler:
         maps = self._owners(docs, CommentedMap, file, path)
         if maps is None:
             return
-        owner: dict[Any, tuple[Path, CommentedMap]] = {}
-        for target, doc in maps:
-            for key in doc:
-                owner[key] = (target, doc)
-        for key, (_target, doc) in owner.items():
-            if key in new or doc[key] is None:
-                continue
-            # An earlier file's value for the same key would otherwise take over.
-            for other_target, other in maps:
-                if key not in other:
-                    continue
-                if is_anchored(other[key]):
-                    self._blocked(other_target, str(key), "anchored node removed; edit the file directly")
-                    continue
-                del other[key]
-                self._record(other_target, str(key), "delete")
+        originals = [self._before.load(target) for target, _doc in maps]
+        owner = {key: index for index, original in enumerate(originals) for key in original}
+        # Each file as it should be. The last file with a key owns it. A removed key goes
+        # from every file, because an earlier file's value would otherwise take over.
+        wanted: list[dict[str, Any]] = [
+            {
+                key: new[key] if key in new and owner[key] == index else value
+                for key, value in original.items()
+                if key in new or originals[owner[key]][key] is None
+            }
+            for index, original in enumerate(originals)
+        ]
         for key, value in new.items():
             if key in owner:
-                target, doc = owner[key]
-                replace, replacement = self._node(doc[key], value, target, str(key))
-                if replace:
-                    doc[key] = replacement
-            elif maps:
-                target, doc = maps[-1]
-                doc[key] = self._fresh(value)
-                self._record(target, str(key), "add", _preview(value))
+                continue
+            if maps:
+                wanted[-1][key] = value
             else:
                 self._blocked(file, _join(path, key), "the directory has no mapping file to hold the key; add one")
+        targets = [target for target, _doc in maps]
+        if self._directory_conflict(list(zip(targets, wanted, strict=True)), file, path):
+            return
+        for (target, doc), value in zip(maps, wanted, strict=True):
+            self._map(doc, value, target, "")
 
     def _map(self, node: CommentedMap, new: dict[str, Any], file: Path, path: str) -> None:
+        if not path and not self._claim(file, new):
+            return
         for key in list(node.keys()):
             if key in new:
                 continue
@@ -356,6 +417,8 @@ class Reconciler:
                 node[key] = replacement
 
     def _list(self, node: CommentedSeq, new: list[Any], file: Path, path: str) -> None:
+        if not path and not self._claim(file, new):
+            return
         resolved = [self._resolved(item, file) for item in node]
         # Position by position when the shapes line up and nothing merely moved;
         # a moved card is found by the matching passes below instead.
@@ -456,6 +519,17 @@ def _monotonic_owners(owners: list[int | None]) -> list[int]:
             current = owner
         assigned.append(current)
     return assigned
+
+
+def _unedited(original: Any, new: Any) -> bool:
+    """True when the values are equal, apart from null keys that Home Assistant's editor dropped."""
+    if isinstance(original, dict) and isinstance(new, dict):
+        return all(key in original for key in new) and all(
+            _unedited(value, new[key]) if key in new else value is None for key, value in original.items()
+        )
+    if isinstance(original, list) and isinstance(new, list):
+        return len(original) == len(new) and all(_unedited(a, b) for a, b in zip(original, new, strict=True))
+    return bool(original == new)
 
 
 def _compatible(original: Any, new: Any) -> bool:
