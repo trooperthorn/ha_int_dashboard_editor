@@ -13,7 +13,7 @@ from typing import Any
 
 from ruamel.yaml.comments import CommentedMap
 
-from .const import DASHBOARD_FILE_TEMPLATE
+from .const import NEW_DASHBOARD_VIEWS
 from .yaml_files import DashboardFileError, DashboardFiles, IncludeTag
 
 URL_PATH_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)+$|^lovelace$")
@@ -119,7 +119,7 @@ class DashboardsConfig:
                 raise DashboardFileError(f"{filename} does not exist; tick create file to add it")
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(
-                DASHBOARD_FILE_TEMPLATE.format(title=values.get("title") or url_path),
+                self.files.dump({"title": values.get("title") or url_path, "views": NEW_DASHBOARD_VIEWS}),
                 encoding="utf-8",
                 newline="\n",
             )
