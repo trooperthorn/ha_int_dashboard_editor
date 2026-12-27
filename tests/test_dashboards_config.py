@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from homeassistant.util.yaml import load_yaml
 
 from custom_components.dashboard_editor.dashboards_config import DashboardsConfig
 from custom_components.dashboard_editor.yaml_files import DashboardFileError, DashboardFiles
@@ -36,7 +37,24 @@ def test_add_dashboard_creates_file_and_keeps_comment(config_dir: Path) -> None:
         "  garage-dashboard:\n    mode: yaml\n    title: Garage\n    icon: mdi:garage\n"
         "    show_in_sidebar: false\n    filename: dashboards/garage.yaml\n"
     ) in text
-    assert (config_dir / "dashboards" / "garage.yaml").read_text(encoding="utf-8").startswith("title: Garage\n")
+    assert (config_dir / "dashboards" / "garage.yaml").read_text(encoding="utf-8") == (
+        "title: Garage\nviews:\n  - title: Home\n    path: home\n    cards: []\n"
+    )
+
+
+@pytest.mark.parametrize(
+    "title", ["On", "12:30", "2026", "null", "House: Main", "Attic # 2", "- Home", "[Home]", "It's \"home\"", "Küche {x}"]
+)
+def test_created_file_has_the_title_as_typed(config_dir: Path, title: str) -> None:
+    values = {"title": title, "filename": "dashboards/new.yaml"}
+    _config(config_dir).upsert("new-dashboard", values, create_file=True)
+    assert load_yaml(str(config_dir / "dashboards/new.yaml"))["title"] == title
+    assert load_yaml(str(config_dir / "lovelace.yaml"))["dashboards"]["new-dashboard"]["title"] == title
+
+
+def test_created_file_without_a_title_uses_the_url(config_dir: Path) -> None:
+    _config(config_dir).upsert("2026-12-27", {"filename": "dashboards/new.yaml"}, create_file=True)
+    assert load_yaml(str(config_dir / "dashboards/new.yaml"))["title"] == "2026-12-27"
 
 
 def test_update_and_remove(config_dir: Path) -> None:
