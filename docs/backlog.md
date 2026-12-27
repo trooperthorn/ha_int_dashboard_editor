@@ -10,11 +10,6 @@
   re-indenting to the documented style on first commit.
 - 2026-09-12 Send commit records to HA SOC's `ha_soc.ingest_audit` so dashboard
   edits appear in its audit chain.
-- 2026-09-12 Card identity for the list matcher is a fixed key list; a
-  `custom:decluttering-card` with only `template` and `variables` matches on
-  `template`, which merges two cards of the same template edited at once into one
-  modification plus one insert. Harmless, but a `variables` comparison would be
-  tighter.
 - 2026-09-12 Exception translations (quality scale `exception-translations`).
 - 2026-12-03 Core 2026.12.0 ignores the top-level `lovelace: mode:` key
   (`cv.removed`, logged, not fatal). The dashboards form still shows "Top-level
