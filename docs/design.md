@@ -58,18 +58,32 @@ the dashboards collection, which core does not expose.
   in the owning file. Keys missing from the edited copy are deleted, except keys
   whose original value is `null`: Home Assistant's editor drops null keys, and that
   is not a removal.
-- Lists of the same length with pairwise-compatible kinds (map with map, list with
-  list, scalar with scalar) reconcile position by position, so a card edited in place
-  keeps its `!include` neighbours and their comments.
-- Otherwise items are matched in two passes: first an unused original that is deep
-  equal (so moved cards keep their `!include` tag), then an unused original of the
-  same kind whose identity (card `type` plus the first of `path`, `entity`, `name`,
-  `title`, `template`) matches, nearest index first. Unmatched edited items are
-  inserted as plain YAML; unmatched originals are removed. The list is rebuilt in
-  the owning file in the edited order.
+- List items are matched in passes: first an unused original that is deep equal (so
+  moved cards keep their `!include` tag), then an unused original of the same kind
+  whose identity (card `type` plus the first of `path`, `entity`, `name`, `title`,
+  `template`) matches. When several originals share an identity, as sections do
+  because they have no name, the pair with the most values in common is settled
+  first, the nearest index deciding a tie. Two items without a name that share
+  nothing but card types are never paired: writing a new section into the include
+  files of a removed one would change every dashboard that shares them.
+- When the list kept its length and nothing moved, an item still unmatched continues
+  the original at its position, so a card whose type changed stays in its file.
+- When every item continues the one at its position the list is edited in place and
+  keeps its comments. Otherwise unmatched edited items are inserted as plain YAML,
+  unmatched originals are removed, and the list is rebuilt in the owning file in the
+  edited order. A card moved to another list (another section or view) is a removal
+  and an insertion, so includes inside it are written out in full.
 - An `!include` whose target kind matches the edited value recurses into the target
-  file. When the kinds differ (a list fragment replaced by one card) the include is
+  file. A target whose whole content is another `!include` or an `!include_dir_*` tag
+  is followed to the files behind it, and both tags stay. When the kinds differ (a list fragment replaced by one card) the include is
   replaced by the inline value in the parent and the plan carries a warning.
+- A file can be included at several places of one dashboard, by `!include` or through a
+  directory. Each place is compared with the file as it was read, so an edit at one of
+  them is written once, and it shows at every place because they share the file. A place
+  left alone does not undo it. When two places change the same file differently, neither
+  change is written: both are reported under "blocked" and the draft is kept. Writing the
+  first would let the next commit of that draft replace it with the second. For a merged
+  directory this covers every file the place changes, because an item can move between them.
 - Anchored or aliased nodes and tagged scalars other than the include tags are never
   modified: a change to one is reported under "blocked" and the rest of the commit
   proceeds. `!secret`, `!env_var`, `!input` and merge keys make a dashboard
@@ -137,6 +151,15 @@ The dumper writes mappings at two spaces and sequences with the dash indented tw
 spaces under the key, the style Home Assistant's documentation uses. A file whose
 root is a list is written with the dashes in column 0. A file written in another
 style is re-indented on its first commit; nothing else changes.
+
+Home Assistant reads YAML 1.1 and ruamel writes YAML 1.2, which disagree on
+unquoted text: `on`, `off`, `yes` and `no` are booleans and `12:30` is the number 750
+in 1.1 only. Text the editor writes is therefore quoted whenever PyYAML's resolver, the
+one Home Assistant's loader uses, would read it as anything but a string, and also for
+`y` and `n`, which other 1.1 readers take for booleans. Unquoted text already in a file
+is written back as found, and it resolves to the value Home Assistant reads: `show_name:
+off` is `false` in the draft, and is written as `false` if the card moves to another
+place.
 
 ## The dashboards block
 

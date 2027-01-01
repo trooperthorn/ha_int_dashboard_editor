@@ -11,9 +11,4 @@ DEFAULT_YAML_FILE = "ui-lovelace.yaml"
 BACKUP_DIR = ".storage/dashboard_editor/backups"
 BACKUP_KEEP = 20
 
-DASHBOARD_FILE_TEMPLATE = """title: {title}
-views:
-  - title: Home
-    path: home
-    cards: []
-"""
+NEW_DASHBOARD_VIEWS = [{"title": "Home", "path": "home", "cards": []}]
